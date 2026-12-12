@@ -1,0 +1,6 @@
+{
+  "name": "ВИВА ПРОМ — Градежништво & Дом",
+  "description": "Производител на бетонски блокови и елементи и снабдувач со градежни материјали, моторни машини, алати и железарија во Јосифово, Валандово.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
