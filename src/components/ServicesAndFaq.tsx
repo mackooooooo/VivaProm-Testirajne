@@ -7,8 +7,78 @@ import {
   Truck,
 } from 'lucide-react';
 import { BUSINESS_CONFIG } from '../config/business';
-import { FAQ_ITEMS, SERVICES, type ServiceItem } from '../data/catalog';
 import { SectionEyebrow, SquareDot } from './SectionUI';
+
+interface ServiceItem {
+  id: string;
+  icon: 'Truck' | 'Calculator' | 'Building2' | 'PhoneCall';
+  title: string;
+  description: string;
+}
+
+interface FaqItem {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+const SERVICES: ServiceItem[] = [
+  {
+    id: 'transport',
+    icon: 'Truck',
+    title: 'Испорака со камион',
+    description:
+      'Директна достава на бетонски производи, градежни материјали и поголеми нарачки на вашата локација.',
+  },
+  {
+    id: 'quotes',
+    icon: 'Calculator',
+    title: 'Понуди истиот ден',
+    description:
+      'Испратете листа на материјали или шифри и добијте прецизна пресметка со количини и фабрички цени.',
+  },
+  {
+    id: 'b2b',
+    icon: 'Building2',
+    title: 'Соработка со фирми',
+    description:
+      'Фактурно плаќање, палетни цени и редовно снабдување за градежни компании, земјоделци и мајстори.',
+  },
+  {
+    id: 'viber',
+    icon: 'PhoneCall',
+    title: 'Брза нарачка по Viber',
+    description:
+      'Нарачајте директно од кошничката со точни шифри преку веб-формата или со еден клик на Viber.',
+  },
+];
+
+const FAQ_ITEMS: FaqItem[] = [
+  {
+    id: 'delivery-areas',
+    question: 'Во кои места вршите испорака на нарачки?',
+    answer:
+      'Доставуваме со сопствен транспорт во Јосифово, Валандово, Гевгелија, Струмица, Дојран, Демир Капија и околните населени места. За поголеми количини организираме превоз низ цела Македонија.',
+  },
+  {
+    id: 'own-products',
+    question: 'Дали бетонските столбови, чешми и блокови се ваше производство?',
+    answer:
+      'Да, сите артикли во одделот „Наши производи“ се произведуваат во нашиот погон во Јосифово, што гарантира контрола на квалитетот и директна фабричка цена.',
+  },
+  {
+    id: 'how-to-order',
+    question: 'Како можам да нарачам артикли од каталогот?',
+    answer:
+      'Додајте ги потребните артикли во кошничката и испратете онлајн нарачка или кликнете „Нарачај преку Viber“. Секој артикл има единствена шифра за брза и точна обработка.',
+  },
+  {
+    id: 'invoice',
+    question: 'Дали издавате фактура за правни лица (фирми)?',
+    answer:
+      'Да, издаваме фактури за фирми и нудиме можност за плаќање при испорака или на фактура, со претходен договор со нашиот тим.',
+  },
+];
 
 function ServiceIcon({ name }: { name: ServiceItem['icon'] }) {
   const cls = 'w-6 h-6 text-[#F26522]';

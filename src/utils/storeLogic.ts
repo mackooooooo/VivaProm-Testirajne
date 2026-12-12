@@ -1,11 +1,5 @@
 import { BUSINESS_CONFIG } from '../config/business';
-import {
-  CATEGORY_MAP,
-  type CategoryId,
-  type Product,
-  type SortOption,
-  type StoreMode,
-} from '../data/catalog';
+import type { Product } from '../types/store';
 
 export interface CartItem {
   product: Product;
@@ -15,7 +9,6 @@ export interface CartItem {
 export interface CartSummary {
   totalUnits: number;
   lineItemCount: number;
-  subtotalEur: number;
   subtotalMkd: number;
 }
 
@@ -32,7 +25,6 @@ export type PaymentMethod = 'cash-on-delivery' | 'invoice';
 export interface OrderCustomerInput {
   fullName: string;
   phone: string;
-  email?: string;
   address: string;
   note?: string;
   deliveryMethod: DeliveryMethod;
@@ -49,184 +41,49 @@ export interface QuoteFormInput {
 
 export type ValidationErrors<T extends string> = Partial<Record<T, string>>;
 
-const STORE_MODE_CATEGORIES: Record<StoreMode, CategoryId[] | null> = {
-  all: null,
-  'own-production': ['own-production'],
-  machines: ['motor-machines', 'power-hand-tools'],
-  hardware: ['hardware-fasteners', 'power-hand-tools', 'home-everyday', 'safety-ppe'],
-};
-
 /**
- * Formats an EUR value consistently in Macedonian style (e.g. `0.70 €`, `200 €`, `1.250,50 €` -> clean `1.250 €` / `0.70 €`).
- * Preserves exact 2 decimals when fractional, clean integer when whole.
+ * Formats an MKD price in Macedonian style (e.g. `3.700 ден.`, `140 ден.`).
  */
-export function formatEur(amount: number): string {
+export function formatMkdAmount(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.max(0, amount) : 0;
   const rounded = Math.round(safe * 100) / 100;
   const isWhole = Math.abs(rounded - Math.round(rounded)) < 0.001;
   if (isWhole) {
-    return `${Math.round(rounded).toLocaleString('de-DE')} €`;
+    return `${Math.round(rounded).toLocaleString('de-DE')} ден.`;
   }
   const fixed = rounded.toFixed(2);
   const [intPart, decPart] = fixed.split('.');
-  const formattedInt = Number(intPart).toLocaleString('de-DE');
-  return `${formattedInt}.${decPart} €`;
+  return `${Number(intPart).toLocaleString('de-DE')},${decPart} ден.`;
 }
 
-export function eurToMkd(amountEur: number, rate: number = BUSINESS_CONFIG.eurToMkdRate): number {
-  const safe = Number.isFinite(amountEur) ? Math.max(0, amountEur) : 0;
-  return Math.round(safe * rate);
-}
-
-export function formatMkd(amountEur: number, rate: number = BUSINESS_CONFIG.eurToMkdRate): string {
-  const mkd = eurToMkd(amountEur, rate);
-  return `${mkd.toLocaleString('de-DE')} ден.`;
-}
-
-const CYRILLIC_TO_LATIN: Record<string, string> = {
-  а: 'a',
-  б: 'b',
-  в: 'v',
-  г: 'g',
-  д: 'd',
-  ѓ: 'gj',
-  е: 'e',
-  ж: 'zh',
-  з: 'z',
-  ѕ: 'dz',
-  и: 'i',
-  ј: 'j',
-  к: 'k',
-  л: 'l',
-  љ: 'lj',
-  м: 'm',
-  н: 'n',
-  њ: 'nj',
-  о: 'o',
-  п: 'p',
-  р: 'r',
-  с: 's',
-  т: 't',
-  ќ: 'kj',
-  у: 'u',
-  ф: 'f',
-  х: 'h',
-  ц: 'c',
-  ч: 'ch',
-  џ: 'dzh',
-  ш: 'sh',
-};
-
-export function normalizeSearchText(input: string): string {
-  const lower = input.toLowerCase().trim();
-  let translit = '';
-  for (const ch of lower) {
-    translit += CYRILLIC_TO_LATIN[ch] ?? ch;
+export function formatProductPrice(prodcenad: number): string {
+  if (!Number.isFinite(prodcenad) || prodcenad <= 0) {
+    return 'По договор';
   }
-  return `${lower} ${translit}`;
+  return formatMkdAmount(prodcenad);
 }
 
-export function filterAndSortProducts(
-  products: Product[],
-  options: {
-    storeMode: StoreMode;
-    category: CategoryId;
-    searchQuery: string;
-    sortBy: SortOption;
-  }
-): Product[] {
-  const { storeMode, category, searchQuery, sortBy } = options;
-  const trimmedQuery = searchQuery.trim().toLowerCase();
-  const allowedByMode = STORE_MODE_CATEGORIES[storeMode];
-
-  const filtered = products.filter((product) => {
-    if (allowedByMode && !allowedByMode.includes(product.category)) {
-      return false;
-    }
-
-    if (category !== 'all' && product.category !== category) {
-      return false;
-    }
-
-    if (trimmedQuery.length > 0) {
-      const catLabel = CATEGORY_MAP[product.category]?.label ?? '';
-      const haystack = normalizeSearchText(
-        `${product.name} ${product.description} ${product.unit} ${catLabel} ${product.sku} ${product.specs.join(' ')}`
-      );
-      const tokens = trimmedQuery.split(/\s+/).filter(Boolean);
-      const matchesAll = tokens.every((token) => {
-        const normalizedToken = token
-          .split('')
-          .map((ch) => CYRILLIC_TO_LATIN[ch] ?? ch)
-          .join('');
-        return haystack.includes(token) || haystack.includes(normalizedToken);
-      });
-      if (!matchesAll) return false;
-    }
-
-    return true;
-  });
-
-  const sorted = [...filtered];
-  if (sortBy === 'price-asc') {
-    sorted.sort((a, b) => a.priceEur - b.priceEur);
-  } else if (sortBy === 'price-desc') {
-    sorted.sort((a, b) => b.priceEur - a.priceEur);
-  } else {
-    // Featured sort: own production first, then featured flag, preserving curated catalog order
-    sorted.sort((a, b) => {
-      const scoreA = (a.isOwnProduction ? 2 : 0) + (a.isFeatured ? 1 : 0);
-      const scoreB = (b.isOwnProduction ? 2 : 0) + (b.isFeatured ? 1 : 0);
-      return scoreB - scoreA;
-    });
-  }
-
-  return sorted;
-}
-
-export function getCategoryCounts(products: Product[]): Record<CategoryId, number> {
-  const counts: Record<CategoryId, number> = {
-    all: products.length,
-    'own-production': 0,
-    'cement-mortar': 0,
-    'steel-rebar': 0,
-    'wood-lumber': 0,
-    'motor-machines': 0,
-    'power-hand-tools': 0,
-    'hardware-fasteners': 0,
-    'paints-facades': 0,
-    plumbing: 0,
-    electrical: 0,
-    garden: 0,
-    'home-everyday': 0,
-    'safety-ppe': 0,
-  };
-
-  for (const product of products) {
-    counts[product.category] = (counts[product.category] ?? 0) + 1;
-  }
-
-  return counts;
+export function formatCount(count: number): string {
+  return Math.max(0, Math.round(count)).toLocaleString('de-DE');
 }
 
 export function calculateCartSummary(items: CartItem[]): CartSummary {
   let totalUnits = 0;
-  let subtotalEur = 0;
+  let subtotalMkd = 0;
 
   for (const item of items) {
     const qty = Math.max(0, Math.floor(item.quantity));
     if (qty <= 0) continue;
     totalUnits += qty;
-    subtotalEur += item.product.priceEur * qty;
+    subtotalMkd += (Number(item.product.prodcenad) || 0) * qty;
   }
 
-  subtotalEur = Math.round(subtotalEur * 100) / 100;
+  subtotalMkd = Math.round(subtotalMkd * 100) / 100;
 
   return {
     totalUnits,
     lineItemCount: items.filter((item) => item.quantity > 0).length,
-    subtotalEur,
-    subtotalMkd: eurToMkd(subtotalEur),
+    subtotalMkd,
   };
 }
 
@@ -308,12 +165,18 @@ export function getBusinessOpenStatus(date: Date = new Date()): BusinessOpenStat
   return {
     isOpen: false,
     label: 'Затворено',
-    detail: weekday === 'Fri' ? 'Отвораме утре (сабота) во 07:00' : 'Отвораме утре во 07:00',
+    detail:
+      weekday === 'Fri'
+        ? 'Отвораме утре (сабота) во 07:00'
+        : 'Отвораме утре во 07:00',
     localTimeText,
   };
 }
 
-export function generateOrderReference(prefix: 'VP' | 'PN' = 'VP', now: Date = new Date()): string {
+export function generateOrderReference(
+  prefix: 'VP' | 'PN' = 'VP',
+  now: Date = new Date()
+): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
@@ -323,8 +186,8 @@ export function generateOrderReference(prefix: 'VP' | 'PN' = 'VP', now: Date = n
 
 export function validateOrderCustomer(
   customer: OrderCustomerInput
-): ValidationErrors<'fullName' | 'phone' | 'email' | 'address'> {
-  const errors: ValidationErrors<'fullName' | 'phone' | 'email' | 'address'> = {};
+): ValidationErrors<'fullName' | 'phone' | 'address'> {
+  const errors: ValidationErrors<'fullName' | 'phone' | 'address'> = {};
 
   if (!customer.fullName.trim() || customer.fullName.trim().length < 2) {
     errors.fullName = 'Внесете ваше име и презиме.';
@@ -335,15 +198,8 @@ export function validateOrderCustomer(
     errors.phone = 'Внесете валиден телефонски број (пр. 077 791 000).';
   }
 
-  if (customer.email && customer.email.trim().length > 0) {
-    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailPattern.test(customer.email.trim())) {
-      errors.email = 'Внесете валидна е-пошта или оставете го полето празно.';
-    }
-  }
-
   if (customer.deliveryMethod === 'delivery' && customer.address.trim().length < 3) {
-    errors.address = 'Внесете град/село и адреса за испорака со камион.';
+    errors.address = 'Внесете град/село и адреса за испорака.';
   }
 
   return errors;
@@ -375,4 +231,66 @@ export function validateQuoteForm(
   }
 
   return errors;
+}
+
+export function getEffectiveDeliveryAddress(customer: OrderCustomerInput): string {
+  if (customer.deliveryMethod === 'pickup') {
+    return `Подигнување од магацин — ${BUSINESS_CONFIG.address}`;
+  }
+  return customer.address.trim();
+}
+
+/**
+ * Resizes and compresses any JPG/PNG/WebP image in the browser using HTML5 Canvas
+ * (max 800x800, WebP quality 0.82) prior to uploading to R2.
+ */
+export async function compressImageToWebp(
+  file: File,
+  maxDimension = 800,
+  quality = 0.82
+): Promise<Blob> {
+  const imageUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Не може да се прочита сликата.'));
+      el.src = imageUrl;
+    });
+
+    let width = img.naturalWidth || img.width;
+    let height = img.naturalHeight || img.height;
+
+    if (width > maxDimension || height > maxDimension) {
+      if (width >= height) {
+        height = Math.round((height * maxDimension) / width);
+        width = maxDimension;
+      } else {
+        width = Math.round((width * maxDimension) / height);
+        height = maxDimension;
+      }
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, width);
+    canvas.height = Math.max(1, height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Прелистувачот не поддржува Canvas компресија.');
+    }
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/webp', quality)
+    );
+    if (!blob) {
+      throw new Error('Неуспешна конверзија во WebP формат.');
+    }
+    return blob;
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
 }

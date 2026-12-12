@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
+  MessageCircle,
   Minus,
-  Package,
   Plus,
   ShoppingCart,
   Star,
   Truck,
   X,
 } from 'lucide-react';
-import { CATEGORY_MAP, type Product } from '../data/catalog';
-import { formatEur, formatMkd } from '../utils/storeLogic';
 import { useCart } from '../context/CartContext';
-import { CategoryIcon } from './CategoryIcon';
+import { buildViberOrderUrl } from '../services/api';
+import type { Product } from '../types/store';
+import { formatMkdAmount, formatProductPrice } from '../utils/storeLogic';
+import { ProductImage } from './ProductImage';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -45,9 +46,14 @@ export function ProductDetailModal({
 
   if (!product) return null;
 
-  const catMeta = CATEGORY_MAP[product.category];
+  const isOwn = product.kategorija === 'Наши производи';
   const safeQty = Math.max(1, quantity);
-  const totalEur = product.priceEur * safeQty;
+  const totalMkd = (Number(product.prodcenad) || 0) * safeQty;
+
+  const viberUrl = buildViberOrderUrl({
+    items: [{ product, quantity: safeQty }],
+    totalMkd,
+  });
 
   const handleQtyInput = (raw: string) => {
     const parsed = parseInt(raw.replace(/[^\d]/g, ''), 10);
@@ -68,20 +74,23 @@ export function ProductDetailModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-xl bg-[#141210] border border-[#262320] shadow-2xl">
+      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-xl bg-[#141210] border border-[#262320] shadow-2xl">
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-[#262320]">
-          <div className="flex items-center gap-2 text-xs text-[#9B958F]">
-            <CategoryIcon name={catMeta.icon} className="w-4 h-4 text-[#F26522]" />
-            <span>{catMeta.label}</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#9B958F] min-w-0">
+            <span className="truncate">{product.kategorija}</span>
+            <span aria-hidden="true">›</span>
+            <span className="truncate">{product.podkategorija}</span>
             <span aria-hidden="true">·</span>
-            <span className="tabular-nums">Шифра: {product.sku}</span>
+            <span className="font-mono font-semibold text-[#F26522] tabular-nums shrink-0">
+              Шифра: {product.sifra}
+            </span>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Затвори детали за производ"
-            className="w-8 h-8 rounded-md bg-[#1B1815] border border-[#262320] hover:border-[#F26522] flex items-center justify-center text-[#C8C2BC] hover:text-white cursor-pointer"
+            className="w-8 h-8 rounded-md bg-[#1B1815] border border-[#262320] hover:border-[#F26522] flex items-center justify-center text-[#C8C2BC] hover:text-white cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -89,131 +98,91 @@ export function ProductDetailModal({
 
         {/* Body */}
         <div className="p-6 space-y-5">
-          <div>
-            <div className="flex flex-wrap items-center gap-3 mb-2">
-              {product.isOwnProduction && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-[#F26522]">
-                  <Star className="w-3.5 h-3.5 fill-[#F26522]" aria-hidden="true" />
-                  <span>Наше производство — Јосифово</span>
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-[#82C992]">
-                <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>На залиха</span>
-              </span>
+          {/* Image + Main Info */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
+            <div className="sm:col-span-5 aspect-square rounded-lg overflow-hidden border border-[#262320] bg-[#0F0D0B]">
+              <ProductImage
+                slikaKod={product.slika_kod}
+                sifra={product.sifra}
+                alt={product.naziv_mk}
+                kategorija={product.kategorija}
+                className="w-full h-full"
+              />
             </div>
 
-            <h2
-              id="pdp-modal-title"
-              className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-tight text-white"
-            >
-              {product.name}
-            </h2>
-            <p className="mt-2.5 text-sm text-[#C8C2BC] leading-relaxed">
-              {product.description}
-            </p>
-          </div>
-
-          {/* Price Block */}
-          <div className="p-4 rounded-lg bg-[#1B1815] border border-[#262320] flex flex-wrap items-baseline justify-between gap-4">
-            <div>
-              <div className="flex items-baseline gap-2.5">
-                <span className="font-display text-3xl font-bold text-[#F26522] tabular-nums">
-                  {formatEur(product.priceEur)}
-                </span>
-                {product.oldPriceEur && (
-                  <span className="text-sm text-[#9B958F] line-through tabular-nums">
-                    {formatEur(product.oldPriceEur)}
+            <div className="sm:col-span-7 space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {isOwn && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F26522]/15 border border-[#F26522]/50 text-[11px] font-bold uppercase tracking-wider text-[#F26522]">
+                    <Star className="w-3 h-3 fill-[#F26522]" aria-hidden="true" />
+                    <span>Наши производи</span>
                   </span>
                 )}
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-[#82C992]">
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Достапно за нарачка</span>
+                </span>
               </div>
-              <div className="text-xs text-[#9B958F] mt-0.5">
-                {product.unit} · приближно {formatMkd(product.priceEur)}
+
+              <h2
+                id="pdp-modal-title"
+                className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-tight text-white leading-tight"
+              >
+                {product.naziv_mk}
+              </h2>
+
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-[#0A0908] border border-[#262320] text-xs font-mono text-[#D5CFC9] tabular-nums">
+                <span className="text-[#9B958F]">Шифра:</span>
+                <span className="font-bold text-white">{product.sifra}</span>
+              </div>
+
+              <div className="text-xs text-[#9B958F] space-y-1 pt-1">
+                <div>
+                  Оддел: <span className="text-[#D5CFC9]">{product.kategorija}</span>
+                </div>
+                <div>
+                  Поткатегорија:{' '}
+                  <span className="text-[#D5CFC9]">{product.podkategorija}</span>
+                </div>
+                <div>
+                  Група:{' '}
+                  <span className="text-[#D5CFC9]">{product.pod_podkategorija}</span>
+                </div>
+              </div>
+
+              <div className="pt-2">
+                <div className="font-display text-3xl font-bold text-[#F26522] tabular-nums">
+                  {formatProductPrice(product.prodcenad)}
+                </div>
+                {product.prodcenad > 0 && (
+                  <div className="text-xs text-[#9B958F] mt-0.5">
+                    Малопродажна цена со ДДВ
+                  </div>
+                )}
               </div>
             </div>
-
-            {product.palletQty && (
-              <div className="flex items-center gap-2 text-xs text-[#F5F3F0] bg-[#141210] px-3 py-2 rounded border border-[#262320]">
-                <Package className="w-4 h-4 text-[#F26522] shrink-0" aria-hidden="true" />
-                <span>1 палета = {product.palletQty} ед.</span>
-              </div>
-            )}
           </div>
 
-          {/* Technical Specs */}
-          <div>
-            <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9B958F] mb-2.5">
-              Карактеристики и пакување
-            </h3>
-            <ul className="space-y-2 text-sm text-[#D5CFC9]">
-              {product.specs.map((spec) => (
-                <li key={spec} className="flex items-start gap-2.5">
-                  <Check className="w-4 h-4 text-[#F26522] mt-0.5 shrink-0" aria-hidden="true" />
-                  <span>{spec}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Quantity Picker + Bulk Pallet Shortcuts */}
-          <div className="pt-2 border-t border-[#262320]">
+          {/* Quantity Picker */}
+          <div className="pt-4 border-t border-[#262320]">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
               <label
                 htmlFor="pdp-qty-input"
                 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#9B958F]"
               >
-                Избери количина ({product.unit})
+                Избери количина
               </label>
               <div className="flex items-center gap-1.5">
-                {product.palletQty ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity(50)}
-                      className="px-2.5 py-1 rounded bg-[#1B1815] border border-[#262320] hover:border-[#F26522] text-xs text-[#F5F3F0] cursor-pointer tabular-nums"
-                    >
-                      50
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity(product.palletQty!)}
-                      className="px-2.5 py-1 rounded bg-[#1B1815] border border-[#F26522]/45 hover:border-[#F26522] text-xs text-[#F26522] font-semibold cursor-pointer tabular-nums"
-                    >
-                      1 палета ({product.palletQty})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity(product.palletQty! * 2)}
-                      className="px-2.5 py-1 rounded bg-[#1B1815] border border-[#262320] hover:border-[#F26522] text-xs text-[#F5F3F0] cursor-pointer tabular-nums"
-                    >
-                      2 палети
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity(1)}
-                      className="px-2.5 py-1 rounded bg-[#1B1815] border border-[#262320] hover:border-[#F26522] text-xs text-[#F5F3F0] cursor-pointer"
-                    >
-                      1
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity(5)}
-                      className="px-2.5 py-1 rounded bg-[#1B1815] border border-[#262320] hover:border-[#F26522] text-xs text-[#F5F3F0] cursor-pointer"
-                    >
-                      5
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity(10)}
-                      className="px-2.5 py-1 rounded bg-[#1B1815] border border-[#262320] hover:border-[#F26522] text-xs text-[#F5F3F0] cursor-pointer"
-                    >
-                      10
-                    </button>
-                  </>
-                )}
+                {[1, 5, 10, 25].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setQuantity(preset)}
+                    className="px-2.5 py-1 rounded bg-[#1B1815] border border-[#262320] hover:border-[#F26522] text-xs text-[#F5F3F0] cursor-pointer tabular-nums"
+                  >
+                    {preset}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -249,20 +218,18 @@ export function ProductDetailModal({
               <div className="text-right">
                 <div className="text-xs text-[#9B958F]">Вкупно за избраната количина</div>
                 <div className="font-display text-2xl font-bold text-white tabular-nums">
-                  {formatEur(totalEur)}{' '}
-                  <span className="text-xs font-sans font-normal text-[#9B958F]">
-                    (≈ {formatMkd(totalEur)})
-                  </span>
+                  {product.prodcenad > 0
+                    ? formatMkdAmount(totalMkd)
+                    : 'По договор'}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Delivery Info Line */}
           <div className="flex items-center gap-2 text-xs text-[#9B958F]">
             <Truck className="w-4 h-4 text-[#F26522] shrink-0" aria-hidden="true" />
             <span>
-              Испорака со наш камион во рок од 24h или директно подигнување од Јосифово.
+              Испорака со наш транспорт или директно подигнување од магацин во Јосифово.
             </span>
           </div>
 
@@ -291,6 +258,14 @@ export function ProductDetailModal({
               <span>Брза нарачка веднаш</span>
             </button>
           </div>
+
+          <a
+            href={viberUrl}
+            className="w-full py-3 px-4 rounded-md bg-[#7360F2]/15 hover:bg-[#7360F2] border border-[#7360F2]/60 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+          >
+            <MessageCircle className="w-4 h-4" aria-hidden="true" />
+            <span>Нарачај преку Viber</span>
+          </a>
         </div>
       </div>
     </div>

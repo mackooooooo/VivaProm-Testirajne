@@ -1,6 +1,43 @@
 import { Compass, Hammer, ShieldCheck, Truck } from 'lucide-react';
-import { ABOUT_VALUES, type AboutValue } from '../data/catalog';
 import { SectionEyebrow, SquareDot } from './SectionUI';
+
+interface AboutValue {
+  id: string;
+  icon: 'ShieldCheck' | 'Truck' | 'Compass' | 'Hammer';
+  title: string;
+  description: string;
+}
+
+const ABOUT_VALUES: AboutValue[] = [
+  {
+    id: 'own-production',
+    icon: 'Hammer',
+    title: 'Сопствено производство',
+    description:
+      'Директно од нашиот погон во Јосифово — бетонски столбови, галантерија, бекатон, блокови и стопи.',
+  },
+  {
+    id: 'delivery',
+    icon: 'Truck',
+    title: 'Сопствен транспорт',
+    description:
+      'Брза и сигурна достава со камион низ Валандово, Гевгелија, Струмица, Дојран и околината.',
+  },
+  {
+    id: 'quality',
+    icon: 'ShieldCheck',
+    title: 'Докажан квалитет',
+    description:
+      'Над 14.997 проверени артикли од реномирани брендови и сертифицирани материјали.',
+  },
+  {
+    id: 'advice',
+    icon: 'Compass',
+    title: 'Стручна поддршка',
+    description:
+      'Точни совети за количини, избор на алати, водовод, електроматеријали и градежни решенија.',
+  },
+];
 
 function ValueIcon({ name }: { name: AboutValue['icon'] }) {
   const cls = 'w-5 h-5 text-[#F26522]';

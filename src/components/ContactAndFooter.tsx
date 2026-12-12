@@ -21,6 +21,7 @@ import { SectionEyebrow, SquareDot } from './SectionUI';
 
 interface ContactAndFooterProps {
   quoteNameInputRef: React.RefObject<HTMLInputElement | null>;
+  onNavigateAdmin?: () => void;
 }
 
 const FOOTER_LINKS = [
@@ -32,7 +33,10 @@ const FOOTER_LINKS = [
   { href: '#kontakt', label: 'Контакт' },
 ];
 
-export function ContactAndFooter({ quoteNameInputRef }: ContactAndFooterProps) {
+export function ContactAndFooter({
+  quoteNameInputRef,
+  onNavigateAdmin,
+}: ContactAndFooterProps) {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -521,7 +525,21 @@ export function ContactAndFooter({ quoteNameInputRef }: ContactAndFooterProps) {
 
           <div className="pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#7A746E]">
             <div>© 2026 ВИВА ПРОМ. Сите права задржани.</div>
-            <div>{BUSINESS_CONFIG.address}</div>
+            <div className="flex items-center gap-4">
+              <span>{BUSINESS_CONFIG.address}</span>
+              {onNavigateAdmin && (
+                <a
+                  href="/admin"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigateAdmin();
+                  }}
+                  className="text-[#9B958F] hover:text-[#F26522] transition-colors"
+                >
+                  Админ
+                </a>
+              )}
+            </div>
           </div>
         </div>
       </footer>

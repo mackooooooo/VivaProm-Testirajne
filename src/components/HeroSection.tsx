@@ -1,22 +1,24 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Clock, MapPin } from 'lucide-react';
 import { BUSINESS_CONFIG, MEDIA_ASSETS } from '../config/business';
-import { getBusinessOpenStatus, type BusinessOpenStatus } from '../utils/storeLogic';
+import {
+  formatCount,
+  getBusinessOpenStatus,
+  type BusinessOpenStatus,
+} from '../utils/storeLogic';
 import { SquareDot } from './SectionUI';
 
 interface HeroSectionProps {
+  totalProducts: number;
   onRequestQuote: () => void;
   onExploreStore: () => void;
 }
 
-const STATS = [
-  { value: '15+', label: 'ГОДИНИ ИСКУСТВО' },
-  { value: '500+', label: 'ПРОЕКТИ' },
-  { value: '1000+', label: 'АРТИКЛИ НА ЗАЛИХА' },
-  { value: '24h', label: 'ИСПОРАКА' },
-];
-
-export function HeroSection({ onRequestQuote, onExploreStore }: HeroSectionProps) {
+export function HeroSection({
+  totalProducts,
+  onRequestQuote,
+  onExploreStore,
+}: HeroSectionProps) {
   const [openStatus, setOpenStatus] = useState<BusinessOpenStatus>(() =>
     getBusinessOpenStatus()
   );
@@ -28,6 +30,13 @@ export function HeroSection({ onRequestQuote, onExploreStore }: HeroSectionProps
     }, 60_000);
     return () => window.clearInterval(interval);
   }, []);
+
+  const stats = [
+    { value: '18+', label: 'ГОДИНИ ИСКУСТВО' },
+    { value: totalProducts > 0 ? formatCount(totalProducts) : '14.997', label: 'АРТИКЛИ ВО КАТАЛОГ' },
+    { value: '50', label: 'СОПСТВЕНИ БЕТОНСКИ ПРОИЗВОДИ' },
+    { value: '24h', label: 'ИСПОРАКА' },
+  ];
 
   return (
     <section
@@ -52,18 +61,18 @@ export function HeroSection({ onRequestQuote, onExploreStore }: HeroSectionProps
       </div>
 
       {/* Main 2-Column Hero Content */}
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-14 lg:pt-24 lg:pb-20">
+      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-12 lg:pt-20 lg:pb-18">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-end">
           {/* Left Column */}
           <div className="lg:col-span-7 xl:col-span-8">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg sm:rounded-full bg-[#141210]/90 border border-[#262320] text-[10px] sm:text-xs font-semibold tracking-[0.12em] sm:tracking-[0.14em] uppercase text-[#C8C2BC] leading-snug mb-7">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg sm:rounded-full bg-[#141210]/90 border border-[#262320] text-[10px] sm:text-xs font-semibold tracking-[0.12em] sm:tracking-[0.14em] uppercase text-[#C8C2BC] leading-snug mb-6">
               <span className="text-[#F26522]" aria-hidden="true">
                 •
               </span>
-              <span>ГРАДЕЖНИ МАТЕРИЈАЛИ &amp; СОПСТВЕНО ПРОИЗВОДСТВО · ЈОСИФОВО</span>
+              <span>ГРАДЕЖНИ МАТЕРИЈАЛИ, ЖЕЛЕЗАРИЈА &amp; БЕТОНСКО ПРОИЗВОДСТВО · ЈОСИФОВО</span>
             </div>
 
-            <h1 className="font-display font-bold uppercase tracking-tight leading-[0.94] text-[clamp(3.25rem,7.2vw,6.25rem)] mb-6 text-balance">
+            <h1 className="font-display font-bold uppercase tracking-tight leading-[0.94] text-[clamp(3rem,6.8vw,5.75rem)] mb-6 text-balance">
               <span className="block text-white">ИЗГРАДЕНО</span>
               <span className="block text-[#F26522]">
                 ДА ТРАЕ
@@ -71,29 +80,29 @@ export function HeroSection({ onRequestQuote, onExploreStore }: HeroSectionProps
               </span>
             </h1>
 
-            <p className="text-base sm:text-lg text-[#C8C2BC] leading-relaxed max-w-2xl mb-9">
-              Вива Пром е вашиот доверлив производител на бетонски блокови и елементи и
-              снабдувач со градежни материјали, моторни машини, алати, железарија и
-              секојдневни домашни потреби — квалитет, испорака и партнерство од{' '}
+            <p className="text-base sm:text-lg text-[#C8C2BC] leading-relaxed max-w-2xl mb-8">
+              Вива Пром е вашиот доверлив производител на бетонски столбови, блокови,
+              бекатон и галантерија и снабдувач со железарија, алати, градежни материјали
+              и сè за домот и градината — квалитет и партнерство од{' '}
               {BUSINESS_CONFIG.foundedYear}.
             </p>
 
             <div className="flex flex-wrap items-center gap-3.5">
               <button
                 type="button"
-                onClick={onRequestQuote}
+                onClick={onExploreStore}
                 className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-display text-sm sm:text-base font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
               >
-                <span>ПОБАРАЈТЕ ПОНУДА</span>
+                <span>РАЗГЛЕДАЈ ПРОДАВНИЦА</span>
                 <ArrowRight className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
               </button>
 
               <button
                 type="button"
-                onClick={onExploreStore}
+                onClick={onRequestQuote}
                 className="inline-flex items-center justify-center px-6 py-3.5 rounded-md bg-[#141210]/90 hover:bg-[#1B1815] border border-[#2F2B27] hover:border-[#F26522] text-white font-display text-sm sm:text-base font-semibold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap"
               >
-                РАЗГЛЕДАЈ ПРОДАВНИЦА
+                ПОБАРАЈТЕ ПОНУДА
               </button>
             </div>
           </div>
@@ -107,7 +116,6 @@ export function HeroSection({ onRequestQuote, onExploreStore }: HeroSectionProps
                   <span>ПОСЕТЕТЕ НÈ</span>
                 </div>
 
-                {/* Live Europe/Skopje Open/Closed Status */}
                 <span
                   data-testid="live-open-status"
                   className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded border ${
@@ -137,7 +145,9 @@ export function HeroSection({ onRequestQuote, onExploreStore }: HeroSectionProps
                     <span className="text-[#9B958F]">{row.days}</span>
                     <span
                       className={
-                        row.closed ? 'text-[#9B958F] font-medium' : 'text-[#F5F3F0] font-semibold'
+                        row.closed
+                          ? 'text-[#9B958F] font-medium'
+                          : 'text-[#F5F3F0] font-semibold'
                       }
                     >
                       {row.time}
@@ -161,7 +171,7 @@ export function HeroSection({ onRequestQuote, onExploreStore }: HeroSectionProps
       <div className="relative z-10 border-t border-[#262320] bg-[#0A0908]/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#262320]">
-            {STATS.map((stat, idx) => (
+            {stats.map((stat, idx) => (
               <div
                 key={stat.label}
                 className={`py-6 sm:py-7 px-4 sm:px-6 flex flex-col justify-center ${

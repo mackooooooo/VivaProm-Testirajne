@@ -1,23 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
-  Copy,
-  ExternalLink,
-  Mail,
   MessageCircle,
   Minus,
   Plus,
   Send,
   X,
 } from 'lucide-react';
-import type { Product } from '../data/catalog';
+import { buildViberOrderUrl, submitOrder } from '../services/api';
+import type { Product } from '../types/store';
 import {
-  dispatchOrderEmail,
-  type OrderDispatchResult,
-} from '../services/orderEmailService';
-import {
-  formatEur,
-  formatMkd,
+  formatMkdAmount,
+  formatProductPrice,
+  getEffectiveDeliveryAddress,
   validateOrderCustomer,
   type DeliveryMethod,
   type PaymentMethod,
@@ -38,24 +33,24 @@ export function QuickOrderModal({
   const [quantity, setQuantity] = useState(initialQuantity);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>('delivery');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash-on-delivery');
   const [errors, setErrors] = useState<
-    ValidationErrors<'fullName' | 'phone' | 'email' | 'address'>
+    ValidationErrors<'fullName' | 'phone' | 'address'>
   >({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<OrderDispatchResult | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [orderId, setOrderId] = useState<number | null>(null);
+  const [confirmedTotal, setConfirmedTotal] = useState<number>(0);
 
   useEffect(() => {
     if (product) {
       setQuantity(Math.max(1, initialQuantity));
       setErrors({});
-      setResult(null);
-      setCopied(false);
+      setSubmitError(null);
+      setOrderId(null);
     }
   }, [product, initialQuantity]);
 
@@ -71,14 +66,26 @@ export function QuickOrderModal({
   if (!product) return null;
 
   const safeQty = Math.max(1, quantity);
-  const totalEur = product.priceEur * safeQty;
+  const totalMkd = (Number(product.prodcenad) || 0) * safeQty;
+
+  const viberUrl = buildViberOrderUrl({
+    items: [{ product, quantity: safeQty }],
+    totalMkd,
+    customerName: fullName,
+    phone,
+    address:
+      deliveryMethod === 'pickup'
+        ? 'Подигнување од магацин (Јосифово)'
+        : address,
+    note,
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     const nextErrors = validateOrderCustomer({
       fullName,
       phone,
-      email,
       address,
       note,
       deliveryMethod,
@@ -87,34 +94,44 @@ export function QuickOrderModal({
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
+    const effectiveAddress = getEffectiveDeliveryAddress({
+      fullName,
+      phone,
+      address,
+      note,
+      deliveryMethod,
+      paymentMethod,
+    });
+    const paymentText =
+      paymentMethod === 'invoice'
+        ? 'Плаќање: Фактура (за фирми)'
+        : 'Плаќање: Готовина при испорака';
+    const combinedNote = [paymentText, note.trim()].filter(Boolean).join(' | ');
+
     setSubmitting(true);
     try {
-      const dispatch = await dispatchOrderEmail(
-        [{ product, quantity: safeQty }],
-        {
-          fullName,
-          phone,
-          email,
-          address,
-          note,
-          deliveryMethod,
-          paymentMethod,
-        }
+      const res = await submitOrder({
+        customer_name: fullName.trim(),
+        phone: phone.trim(),
+        address: effectiveAddress,
+        note: combinedNote,
+        items: [
+          {
+            sifra: product.sifra,
+            naziv_mk: product.naziv_mk,
+            qty: safeQty,
+            prodcenad: Number(product.prodcenad) || 0,
+          },
+        ],
+      });
+      setOrderId(res.orderId);
+      setConfirmedTotal(res.total_mkd);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Грешка при испраќање на нарачката.'
       );
-      setResult(dispatch);
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleCopy = async () => {
-    if (!result) return;
-    try {
-      await navigator.clipboard.writeText(result.plainTextSummary);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      // Fallback ignored
     }
   };
 
@@ -130,84 +147,59 @@ export function QuickOrderModal({
     >
       <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl bg-[#141210] border border-[#262320] shadow-2xl">
         <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-[#262320]">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#F26522]">
-              БРЗА НАРАЧКА
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#F26522]">
+              <span>БРЗА НАРАЧКА</span>
+              <span>·</span>
+              <span className="font-mono">Шифра: {product.sifra}</span>
             </div>
             <h2
               id="quick-order-title"
-              className="font-display text-xl font-bold uppercase text-white"
+              className="font-display text-xl font-bold uppercase text-white truncate"
             >
-              {product.name}
+              {product.naziv_mk}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Затвори брза нарачка"
-            className="w-8 h-8 rounded-md bg-[#1B1815] border border-[#262320] hover:border-[#F26522] flex items-center justify-center text-[#C8C2BC] hover:text-white cursor-pointer"
+            className="w-8 h-8 rounded-md bg-[#1B1815] border border-[#262320] hover:border-[#F26522] flex items-center justify-center text-[#C8C2BC] hover:text-white cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         <div className="p-6">
-          {result ? (
+          {orderId !== null ? (
             <div className="space-y-5">
               <div className="p-5 rounded-lg bg-[#162218] border border-[#2C5E36] text-center">
-                <CheckCircle2 className="w-10 h-10 text-[#6EE787] mx-auto mb-2.5" aria-hidden="true" />
+                <CheckCircle2
+                  className="w-10 h-10 text-[#6EE787] mx-auto mb-2.5"
+                  aria-hidden="true"
+                />
                 <h3 className="font-display text-2xl font-bold uppercase text-white">
-                  НАРАЧКАТА Е ПОДГОТВЕНА!
+                  НАРАЧКАТА Е ПРИМЕНА!
                 </h3>
                 <p className="text-xs text-[#C8C2BC] mt-1 tabular-nums">
-                  Број на нарачка: <span className="font-bold text-[#F26522]">#{result.reference}</span>
+                  Број на нарачка:{' '}
+                  <span className="font-bold text-[#F26522]">#{orderId}</span> · Вкупно:{' '}
+                  <span className="font-bold text-white">
+                    {formatMkdAmount(confirmedTotal)}
+                  </span>
                 </p>
                 <p className="text-xs text-[#A3D9AD] mt-2">
-                  {result.dispatchedViaServer
-                    ? `Нарачката е испратена до ${result.recipientEmail}. Нашиот тим наскоро ќе ве контактира за потврда.`
-                    : `Нарачката е евидентирана. Кликнете подолу за директно испраќање преку Gmail или WhatsApp до ${result.recipientEmail}.`}
+                  Шифра: {product.sifra} · {safeQty} × {product.naziv_mk}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <a
-                  href={result.gmailComposeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 py-3 px-4 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] text-xs font-bold uppercase tracking-wider"
-                >
-                  <Mail className="w-4 h-4" aria-hidden="true" />
-                  <span>Отвори во Gmail</span>
-                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                </a>
-
-                <a
-                  href={result.mailtoUrl}
-                  className="flex items-center justify-center gap-2 py-3 px-4 rounded-md bg-[#1B1815] hover:bg-[#24201C] border border-[#2F2B27] hover:border-[#F26522] text-white text-xs font-semibold uppercase tracking-wider"
-                >
-                  <Send className="w-4 h-4 text-[#F26522]" aria-hidden="true" />
-                  <span>Е-пошта апликација</span>
-                </a>
-
-                <a
-                  href={result.whatsappUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-md bg-[#1B1815] hover:bg-[#24201C] border border-[#2F2B27] text-xs font-semibold text-[#F5F3F0]"
-                >
-                  <MessageCircle className="w-4 h-4 text-[#6EE787]" aria-hidden="true" />
-                  <span>Испрати на WhatsApp</span>
-                </a>
-
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-md bg-[#1B1815] hover:bg-[#24201C] border border-[#2F2B27] text-xs font-semibold text-[#F5F3F0] cursor-pointer"
-                >
-                  <Copy className="w-4 h-4 text-[#F26522]" aria-hidden="true" />
-                  <span>{copied ? 'Копирано!' : 'Копирај нарачка'}</span>
-                </button>
-              </div>
+              <a
+                href={viberUrl}
+                className="w-full py-3 px-4 rounded-md bg-[#7360F2] hover:bg-[#8271F5] text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2"
+              >
+                <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                <span>Испрати потврда преку Viber</span>
+              </a>
 
               <button
                 type="button"
@@ -226,7 +218,7 @@ export function QuickOrderModal({
                     htmlFor="quick-qty"
                     className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1.5"
                   >
-                    Количина ({product.unit})
+                    Количина ({formatProductPrice(product.prodcenad)})
                   </label>
                   <div className="inline-flex items-center rounded-md bg-[#0A0908] border border-[#262320]">
                     <button
@@ -245,7 +237,9 @@ export function QuickOrderModal({
                       value={quantity}
                       onChange={(e) => {
                         const val = parseInt(e.target.value, 10);
-                        setQuantity(Number.isNaN(val) ? 1 : Math.max(1, Math.min(99999, val)));
+                        setQuantity(
+                          Number.isNaN(val) ? 1 : Math.max(1, Math.min(99999, val))
+                        );
                       }}
                       className="w-20 h-9 bg-transparent text-center text-sm font-bold text-white tabular-nums outline-none"
                     />
@@ -265,10 +259,9 @@ export function QuickOrderModal({
                     Вкупна вредност
                   </div>
                   <div className="font-display text-2xl font-bold text-[#F26522] tabular-nums">
-                    {formatEur(totalEur)}
-                  </div>
-                  <div className="text-xs text-[#9B958F] tabular-nums">
-                    ≈ {formatMkd(totalEur)}
+                    {product.prodcenad > 0
+                      ? formatMkdAmount(totalMkd)
+                      : 'По договор'}
                   </div>
                 </div>
               </div>
@@ -328,7 +321,10 @@ export function QuickOrderModal({
               {/* Customer Inputs */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="qo-name" className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
+                  <label
+                    htmlFor="qo-name"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1"
+                  >
                     Име и презиме *
                   </label>
                   <input
@@ -345,7 +341,10 @@ export function QuickOrderModal({
                 </div>
 
                 <div>
-                  <label htmlFor="qo-phone" className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
+                  <label
+                    htmlFor="qo-phone"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1"
+                  >
                     Телефон *
                   </label>
                   <input
@@ -364,7 +363,10 @@ export function QuickOrderModal({
 
               {deliveryMethod === 'delivery' && (
                 <div>
-                  <label htmlFor="qo-address" className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
+                  <label
+                    htmlFor="qo-address"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1"
+                  >
                     Адреса / Место за испорака *
                   </label>
                   <input
@@ -381,47 +383,49 @@ export function QuickOrderModal({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="qo-email" className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
-                    Е-пошта (опционално)
-                  </label>
-                  <input
-                    id="qo-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="vase.ime@gmail.com"
-                    className="w-full px-3.5 py-2.5 rounded-md bg-[#0A0908] border border-[#262320] focus:border-[#F26522] text-sm text-white outline-none"
-                  />
-                  {errors.email && (
-                    <p className="mt-1 text-xs text-[#F59E8B]">{errors.email}</p>
-                  )}
-                </div>
-
-                <div>
-                  <label htmlFor="qo-note" className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
-                    Забелешка (опционално)
-                  </label>
-                  <input
-                    id="qo-note"
-                    type="text"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="Посакуван час или боја"
-                    className="w-full px-3.5 py-2.5 rounded-md bg-[#0A0908] border border-[#262320] focus:border-[#F26522] text-sm text-white outline-none"
-                  />
-                </div>
+              <div>
+                <label
+                  htmlFor="qo-note"
+                  className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1"
+                >
+                  Забелешка (опционално)
+                </label>
+                <input
+                  id="qo-note"
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Посакуван термин или дополнителни детали"
+                  className="w-full px-3.5 py-2.5 rounded-md bg-[#0A0908] border border-[#262320] focus:border-[#F26522] text-sm text-white outline-none"
+                />
               </div>
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-3.5 px-5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] disabled:opacity-60 text-[#0A0908] font-display text-sm sm:text-base font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <Send className="w-4 h-4 stroke-[2.4]" aria-hidden="true" />
-                <span>{submitting ? 'Се испраќа нарачката...' : 'Испрати нарачка'}</span>
-              </button>
+              {submitError && (
+                <div className="p-3 rounded-md bg-[#241614] border border-[#522D28] text-xs text-[#F59E8B]">
+                  {submitError}
+                </div>
+              )}
+
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full py-3.5 px-5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] disabled:opacity-60 text-[#0A0908] font-display text-sm sm:text-base font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Send className="w-4 h-4 stroke-[2.4]" aria-hidden="true" />
+                  <span>
+                    {submitting ? 'Се испраќа нарачката...' : 'Испрати нарачка'}
+                  </span>
+                </button>
+
+                <a
+                  href={viberUrl}
+                  className="w-full py-3 px-4 rounded-md bg-[#7360F2] hover:bg-[#8271F5] text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  <span>Нарачај преку Viber</span>
+                </a>
+              </div>
             </form>
           )}
         </div>

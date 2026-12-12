@@ -1,0 +1,76 @@
+export interface Env {
+  DB: D1Database;
+  IMAGES: R2Bucket;
+  ADMIN_PASSWORD?: string;
+  VIBER_BOT_TOKEN?: string;
+  VIBER_ADMIN_ID?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHAT_ID?: string;
+  R2_PUBLIC_URL?: string;
+  VITE_R2_PUBLIC_URL?: string;
+}
+
+export interface ProductRow {
+  id: number;
+  sifra: string;
+  slika_kod: string;
+  image_filename: string;
+  naziv_mk: string;
+  naz_mat_original: string;
+  prodcenad: number;
+  kategorija: string;
+  podkategorija: string;
+  pod_podkategorija: string;
+  data_flag: string;
+  aktiven: number;
+}
+
+export interface OrderItemPayload {
+  sifra: string;
+  naziv_mk: string;
+  qty: number;
+  prodcenad: number;
+}
+
+export interface OrderRow {
+  id: number;
+  customer_name: string;
+  phone: string;
+  address: string;
+  note: string;
+  items_json: string;
+  total_mkd: number;
+  status: string;
+  created_at: string;
+}
+
+export const MAIN_CATEGORY_ORDER = [
+  'Наши производи',
+  'Железарија',
+  'Дом и Градина',
+] as const;
+
+export const ALLOWED_ORDER_STATUSES = [
+  'Ново',
+  'Во обработка',
+  'Испратено',
+  'Завршено',
+] as const;
+
+export function jsonResponse(
+  data: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>
+): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...extraHeaders,
+    },
+  });
+}
+
+export function errorResponse(message: string, status = 400): Response {
+  return jsonResponse({ ok: false, error: message }, status);
+}

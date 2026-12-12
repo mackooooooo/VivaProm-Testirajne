@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { PRODUCTS, type Product } from '../data/catalog';
+import type { Product } from '../types/store';
 import { calculateCartSummary, type CartItem, type CartSummary } from '../utils/storeLogic';
 
 export interface ToastItem {
@@ -7,11 +7,6 @@ export interface ToastItem {
   message: string;
   detail?: string;
   showCartAction?: boolean;
-}
-
-interface StoredCartEntry {
-  productId: string;
-  quantity: number;
 }
 
 interface CartContextValue {
@@ -22,38 +17,40 @@ interface CartContextValue {
   toasts: ToastItem[];
   openDrawer: () => void;
   closeDrawer: () => void;
-  addItem: (product: Product, quantity?: number, options?: { silent?: boolean; openCart?: boolean }) => void;
-  removeItem: (productId: string) => void;
-  setQuantity: (productId: string, quantity: number) => void;
-  incrementItem: (productId: string) => void;
-  decrementItem: (productId: string) => void;
+  addItem: (
+    product: Product,
+    quantity?: number,
+    options?: { silent?: boolean; openCart?: boolean }
+  ) => void;
+  removeItem: (productId: number) => void;
+  setQuantity: (productId: number, quantity: number) => void;
+  incrementItem: (productId: number) => void;
+  decrementItem: (productId: number) => void;
   clearCart: () => void;
-  getItemQuantity: (productId: string) => number;
+  getItemQuantity: (productId: number) => number;
   showToast: (message: string, detail?: string, showCartAction?: boolean) => void;
   dismissToast: (id: string) => void;
 }
 
-const CART_STORAGE_KEY = 'vivaprom_cart_v1';
-
-const PRODUCT_BY_ID = new Map<string, Product>(PRODUCTS.map((p) => [p.id, p]));
+const CART_STORAGE_KEY = 'vivaprom_cart_v2';
 
 function loadStoredCart(): CartItem[] {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return [];
     const raw = window.localStorage.getItem(CART_STORAGE_KEY);
     if (!raw) return [];
-    const entries = JSON.parse(raw) as StoredCartEntry[];
+    const entries = JSON.parse(raw) as CartItem[];
     if (!Array.isArray(entries)) return [];
-    const hydrated: CartItem[] = [];
-    for (const entry of entries) {
-      if (!entry || typeof entry.productId !== 'string') continue;
-      const product = PRODUCT_BY_ID.get(entry.productId);
-      const qty = Math.floor(Number(entry.quantity));
-      if (product && Number.isFinite(qty) && qty > 0) {
-        hydrated.push({ product, quantity: Math.min(qty, 99999) });
-      }
-    }
-    return hydrated;
+    return entries.filter(
+      (entry) =>
+        entry &&
+        entry.product &&
+        typeof entry.product.id === 'number' &&
+        typeof entry.product.sifra === 'string' &&
+        typeof entry.product.naziv_mk === 'string' &&
+        Number.isFinite(Number(entry.quantity)) &&
+        Number(entry.quantity) > 0
+    );
   } catch {
     return [];
   }
@@ -69,11 +66,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
-      const serialized: StoredCartEntry[] = items.map((item) => ({
-        productId: item.product.id,
-        quantity: item.quantity,
-      }));
-      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(serialized));
+      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
     } catch {
       // Ignore storage quota errors
     }
@@ -117,7 +110,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         if (existingIndex >= 0) {
           const next = [...prev];
           next[existingIndex] = {
-            ...next[existingIndex],
+            product,
             quantity: Math.min(99999, next[existingIndex].quantity + safeQty),
           };
           return next;
@@ -131,8 +124,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         setIsDrawerOpen(true);
       } else if (!options?.silent) {
         showToast(
-          `Додадено во кошничка`,
-          `${safeQty} × ${product.name}`,
+          'Додадено во кошничка',
+          `${safeQty} × ${product.naziv_mk} (Шифра: ${product.sifra})`,
           true
         );
       }
@@ -140,11 +133,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     [showToast, triggerCartPulse]
   );
 
-  const removeItem = useCallback((productId: string) => {
+  const removeItem = useCallback((productId: number) => {
     setItems((prev) => prev.filter((i) => i.product.id !== productId));
   }, []);
 
-  const setQuantity = useCallback((productId: string, quantity: number) => {
+  const setQuantity = useCallback((productId: number, quantity: number) => {
     const safeQty = Math.floor(quantity);
     if (!Number.isFinite(safeQty) || safeQty <= 0) {
       setItems((prev) => prev.filter((i) => i.product.id !== productId));
@@ -158,18 +151,21 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
-  const incrementItem = useCallback((productId: string) => {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.product.id === productId
-          ? { ...item, quantity: Math.min(99999, item.quantity + 1) }
-          : item
-      )
-    );
-    triggerCartPulse();
-  }, [triggerCartPulse]);
+  const incrementItem = useCallback(
+    (productId: number) => {
+      setItems((prev) =>
+        prev.map((item) =>
+          item.product.id === productId
+            ? { ...item, quantity: Math.min(99999, item.quantity + 1) }
+            : item
+        )
+      );
+      triggerCartPulse();
+    },
+    [triggerCartPulse]
+  );
 
-  const decrementItem = useCallback((productId: string) => {
+  const decrementItem = useCallback((productId: number) => {
     setItems((prev) =>
       prev
         .map((item) =>
@@ -186,7 +182,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const getItemQuantity = useCallback(
-    (productId: string) => {
+    (productId: number) => {
       const found = items.find((i) => i.product.id === productId);
       return found ? found.quantity : 0;
     },
