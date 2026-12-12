@@ -66,45 +66,56 @@ export function FeaturedCategories({
             data-testid="homepage-own-production"
             className="rounded-2xl bg-[#141210] border border-[#F26522]/45 overflow-hidden"
           >
-            <div className="p-6 sm:p-8 border-b border-[#262320] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 bg-gradient-to-r from-[#1A1410] via-[#141210] to-[#141210]">
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-xl bg-[#F26522] text-[#0A0908] flex items-center justify-center shrink-0 shadow-lg shadow-[#F26522]/25">
-                  <Factory className="w-6 h-6 stroke-[2.2]" aria-hidden="true" />
-                </div>
-                <div>
-                  <div className="inline-flex flex-wrap items-center gap-2 mb-1.5">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F26522]/20 border border-[#F26522]/50 text-[#FF8C52] text-xs font-bold uppercase tracking-wider">
-                      <Star className="w-3 h-3 fill-[#F26522] text-[#F26522]" aria-hidden="true" />
-                      <span>СОПСТВЕНО ПРОИЗВОДСТВО</span>
-                    </span>
-                    <span className="text-xs font-semibold text-[#9B958F] tabular-nums">
-                      {formatCount(ownNode.article_count)} артикли · {formatCount(ownNode.sku_count)} димензии
-                    </span>
-                  </div>
-                  <h3 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-tight text-white">
-                    {ownNode.name}
-                  </h3>
-                  <p className="mt-1 text-sm sm:text-base text-[#9B958F] max-w-2xl">
-                    Директно од нашиот погон во Јосифово — бетонски столбови, галантерија,
-                    бекатон, блокови и стопи по фабрички цени со достава.
-                  </p>
-                </div>
-              </div>
+            {/* AI Visual Banner for Наши производи */}
+            <div className="relative min-h-[210px] sm:min-h-[240px] border-b border-[#262320] flex flex-col justify-end overflow-hidden">
+              <img
+                src={MEDIA_ASSETS.catNashiProizvodi}
+                alt="Наши производи — бетонски столбови, блокови, бекатон и галантерија ВИВА ПРОМ"
+                className="absolute inset-0 w-full h-full object-cover object-center opacity-65"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#0A0908]/95 via-[#0A0908]/75 to-[#0A0908]/45" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#141210] via-transparent to-transparent" />
 
-              <button
-                type="button"
-                onClick={() =>
-                  onSelectCategory({
-                    kategorija: ownNode.name,
-                    podkategorija: '',
-                    pod_podkategorija: '',
-                  })
-                }
-                className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-display text-sm font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span>Отвори {ownNode.name}</span>
-                <ArrowRight className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
-              </button>
+              <div className="relative z-10 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
+                <div className="flex items-start gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-[#F26522] text-[#0A0908] flex items-center justify-center shrink-0 shadow-lg shadow-[#F26522]/25">
+                    <Factory className="w-6 h-6 stroke-[2.2]" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <div className="inline-flex flex-wrap items-center gap-2 mb-1.5">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F26522]/25 border border-[#F26522]/60 text-[#FF9B69] text-xs font-bold uppercase tracking-wider">
+                        <Star className="w-3 h-3 fill-[#F26522] text-[#F26522]" aria-hidden="true" />
+                        <span>СОПСТВЕНО ПРОИЗВОДСТВО</span>
+                      </span>
+                      <span className="text-xs font-semibold text-[#D5CFC9] tabular-nums">
+                        {formatCount(ownNode.article_count)} артикли · {formatCount(ownNode.sku_count)} димензии
+                      </span>
+                    </div>
+                    <h3 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-tight text-white">
+                      {ownNode.name}
+                    </h3>
+                    <p className="mt-1 text-sm sm:text-base text-[#D5CFC9] max-w-2xl">
+                      Директно од нашиот погон во Јосифово — бетонски столбови, галантерија,
+                      бекатон, блокови и стопи по фабрички цени со достава.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectCategory({
+                      kategorija: ownNode.name,
+                      podkategorija: '',
+                      pod_podkategorija: '',
+                    })
+                  }
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-display text-sm font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Отвори {ownNode.name}</span>
+                  <ArrowRight className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             {/* 5 Exact Subcategories Grid (Larger & Easy to Read) */}
@@ -192,7 +203,7 @@ export function FeaturedCategories({
           {[
             {
               node: hardwareNode,
-              image: MEDIA_ASSETS.catMachinesTools,
+              image: MEDIA_ASSETS.catZelezarija,
               icon: Hammer,
               eyebrow: 'ПРОФЕСИОНАЛЕН АСОРТИМАН',
               summary:
@@ -200,7 +211,7 @@ export function FeaturedCategories({
             },
             {
               node: homeGardenNode,
-              image: MEDIA_ASSETS.catConcreteBlocks,
+              image: MEDIA_ASSETS.catDomIGradina,
               icon: Home,
               eyebrow: 'ЗА ВАШИОТ ДОМ И ДВОР',
               summary:

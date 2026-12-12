@@ -61,12 +61,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
 
   const quoteNameInputRef = useRef<HTMLInputElement | null>(null);
 
-  const shouldShowProducts = Boolean(
-    selection.kategorija ||
-      selection.podkategorija ||
-      selection.pod_podkategorija ||
-      debouncedQuery
-  );
+  const shouldShowProducts = Boolean(selection.kategorija);
 
   // Load live category tree (v2 with article_count & sku_count)
   useEffect(() => {
@@ -179,7 +174,13 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
 
   const handleSelectCategoryAndScroll = useCallback(
     (next: CategorySelection) => {
-      setSelection(next);
+      setSelection((prev) => {
+        if (prev.kategorija !== next.kategorija) {
+          setSearchQuery('');
+          setDebouncedQuery('');
+        }
+        return next;
+      });
       setPage(1);
       scrollToElement('katalog');
     },
@@ -187,7 +188,13 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
   );
 
   const handleSelectCategoryInCatalog = useCallback((next: CategorySelection) => {
-    setSelection(next);
+    setSelection((prev) => {
+      if (prev.kategorija !== next.kategorija) {
+        setSearchQuery('');
+        setDebouncedQuery('');
+      }
+      return next;
+    });
     setPage(1);
   }, []);
 

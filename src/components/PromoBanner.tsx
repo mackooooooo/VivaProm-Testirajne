@@ -31,10 +31,10 @@ export function PromoBanner({
           {/* Left Visual */}
           <div className="lg:col-span-5 relative bg-[#0D0B0A] min-h-[240px] sm:min-h-[300px] overflow-hidden">
             <img
-              src={MEDIA_ASSETS.catConcreteBlocks}
+              src={MEDIA_ASSETS.catNashiProizvodi}
               alt="Бетонски производи ВИВА ПРОМ — Јосифово"
               loading="lazy"
-              className="w-full h-full object-cover object-center opacity-80"
+              className="w-full h-full object-cover object-center opacity-85"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#0A0908]/85 via-transparent to-transparent" />
             <div className="absolute top-4 left-4 inline-flex items-center gap-1.5 px-3 py-1 rounded bg-[#F26522] text-[#0A0908] text-xs font-bold uppercase tracking-wider">

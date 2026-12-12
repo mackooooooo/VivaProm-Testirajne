@@ -45,9 +45,18 @@ export const BUSINESS_CONFIG = {
 
 export const MEDIA_ASSETS = {
   heroWarehouse: '/src/assets/images/hero_warehouse_yard_1796698680950.jpg',
+  catNashiProizvodi: '/src/assets/images/cat_nashi_proizvodi.jpg',
+  catZelezarija: '/src/assets/images/cat_zelezarija.jpg',
+  catDomIGradina: '/src/assets/images/cat_dom_i_gradina.jpg',
   catConcreteBlocks: '/src/assets/images/cat_concrete_blocks_1796698681226.jpg',
   catCementMortar: '/src/assets/images/cat_cement_mortar_1796698683284.jpg',
   catSteelRebar: '/src/assets/images/cat_steel_rebar_1796698682764.jpg',
   catMachinesTools: '/src/assets/images/cat_machines_tools_1796698684761.jpg',
   promoConcreteMixer: '/src/assets/images/promo_concrete_mixer_1796698684826.jpg',
 } as const;
+
+export const MAIN_CATEGORY_IMAGES: Record<string, string> = {
+  'Наши производи': MEDIA_ASSETS.catNashiProizvodi,
+  'Железарија': MEDIA_ASSETS.catZelezarija,
+  'Дом и Градина': MEDIA_ASSETS.catDomIGradina,
+};
