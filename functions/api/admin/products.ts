@@ -59,14 +59,17 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       const qUpper = q.toUpperCase();
       const qLower = q.toLowerCase();
       whereClauses.push(
-        '(sifra LIKE ? OR slika_kod LIKE ? OR naziv_mk LIKE ? OR naziv_mk LIKE ? OR naziv_mk LIKE ? OR naz_mat_original LIKE ?)'
+        '(sifra LIKE ? OR parent_sku LIKE ? OR slika_kod LIKE ? OR naziv_mk LIKE ? OR naziv_mk LIKE ? OR naziv_mk LIKE ? OR parent_naziv LIKE ? OR parent_naziv LIKE ? OR naz_mat_original LIKE ?)'
       );
       bindings.push(
         `%${q}%`,
         `%${q}%`,
         `%${q}%`,
+        `%${q}%`,
         `%${qUpper}%`,
         `%${qLower}%`,
+        `%${q}%`,
+        `%${qUpper}%`,
         `%${q}%`
       );
     }
@@ -94,8 +97,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     dataBindings.push(limit, offset);
 
     const rows = await context.env.DB.prepare(
-      `SELECT id, sifra, slika_kod, image_filename, naziv_mk, naz_mat_original,
-              prodcenad, kategorija, podkategorija, pod_podkategorija, data_flag, aktiven
+      `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
+              varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
+              naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
+              pod_podkategorija, data_flag, aktiven
        FROM products
        ${whereSql}
        ${orderSql}
@@ -181,13 +186,34 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       );
     }
 
+    const parent_sku =
+      typeof body.parent_sku === 'string' && body.parent_sku.trim()
+        ? body.parent_sku.trim()
+        : `P-${sifra}`;
+    const parent_naziv =
+      typeof body.parent_naziv === 'string' && body.parent_naziv.trim()
+        ? body.parent_naziv.trim()
+        : naziv_mk;
+    const varijanta_tip =
+      typeof body.varijanta_tip === 'string' ? body.varijanta_tip.trim() : '';
+    const varijanta_vrednost =
+      typeof body.varijanta_vrednost === 'string'
+        ? body.varijanta_vrednost.trim()
+        : '';
+
     const insert = await context.env.DB.prepare(
       `INSERT INTO products (
-         sifra, slika_kod, image_filename, naziv_mk, naz_mat_original,
-         prodcenad, kategorija, podkategorija, pod_podkategorija, data_flag, aktiven
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`
+         parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
+         varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
+         naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
+         pod_podkategorija, data_flag, aktiven
+       ) VALUES (?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`
     )
       .bind(
+        parent_sku,
+        parent_naziv,
+        varijanta_tip,
+        varijanta_vrednost,
         sifra,
         slika_kod,
         image_filename,
@@ -203,8 +229,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     const newId = Number(insert.meta?.last_row_id ?? 0);
     const product = await context.env.DB.prepare(
-      `SELECT id, sifra, slika_kod, image_filename, naziv_mk, naz_mat_original,
-              prodcenad, kategorija, podkategorija, pod_podkategorija, data_flag, aktiven
+      `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
+              varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
+              naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
+              pod_podkategorija, data_flag, aktiven
        FROM products WHERE id = ?`
     )
       .bind(newId)

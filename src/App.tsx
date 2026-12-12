@@ -14,11 +14,13 @@ import { ServicesAndFaq } from './components/ServicesAndFaq';
 import { StoreCatalog } from './components/StoreCatalog';
 import { ToastContainer } from './components/ToastContainer';
 import { fetchCategories, fetchProducts } from './services/api';
-import type {
-  CategorySelection,
-  MainCategoryNode,
-  Product,
-  SortOption,
+import {
+  variantToProduct,
+  type CategorySelection,
+  type GroupedProduct,
+  type MainCategoryNode,
+  type Product,
+  type SortOption,
 } from './types/store';
 
 const EMPTY_SELECTION: CategorySelection = {
@@ -29,7 +31,8 @@ const EMPTY_SELECTION: CategorySelection = {
 
 function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }) {
   const [categories, setCategories] = useState<MainCategoryNode[]>([]);
-  const [totalCatalogProducts, setTotalCatalogProducts] = useState<number>(14997);
+  const [totalArticles, setTotalArticles] = useState<number>(11038);
+  const [totalSkus, setTotalSkus] = useState<number>(14997);
 
   const [selection, setSelection] = useState<CategorySelection>(EMPTY_SELECTION);
   const [searchQuery, setSearchQuery] = useState('');
@@ -37,17 +40,20 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
   const [sortBy, setSortBy] = useState<SortOption>('');
   const [page, setPage] = useState(1);
 
-  const [products, setProducts] = useState<Product[]>([]);
+  const [products, setProducts] = useState<GroupedProduct[]>([]);
   const [totalResults, setTotalResults] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
 
   const [featuredProduct, setFeaturedProduct] = useState<Product | null>(null);
   const [mobileCategoryDrawerOpen, setMobileCategoryDrawerOpen] = useState(false);
 
-  const [detailProduct, setDetailProduct] = useState<Product | null>(null);
+  const [detailState, setDetailState] = useState<{
+    group: GroupedProduct;
+    sifra?: string;
+  } | null>(null);
   const [quickOrderState, setQuickOrderState] = useState<{
     product: Product;
     quantity: number;
@@ -55,13 +61,21 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
 
   const quoteNameInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Fetch live category tree with exact counts from D1
+  const shouldShowProducts = Boolean(
+    selection.kategorija ||
+      selection.podkategorija ||
+      selection.pod_podkategorija ||
+      debouncedQuery
+  );
+
+  // Load live category tree (v2 with article_count & sku_count)
   useEffect(() => {
     const controller = new AbortController();
     fetchCategories(controller.signal)
       .then((res) => {
         setCategories(res.categories);
-        setTotalCatalogProducts(res.total_products);
+        setTotalArticles(res.total_parent_articles ?? res.total_products);
+        setTotalSkus(res.total_skus ?? res.total_products);
       })
       .catch((err) => {
         if (err?.name !== 'AbortError') {
@@ -69,7 +83,6 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
         }
       });
 
-    // Load a live featured item from Наши производи for the highlight banner
     fetchProducts(
       {
         kategorija: 'Наши производи',
@@ -80,8 +93,9 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
       controller.signal
     )
       .then((res) => {
-        if (res.items[0]) {
-          setFeaturedProduct(res.items[0]);
+        const firstGroup = res.items[0];
+        if (firstGroup && firstGroup.variants[0]) {
+          setFeaturedProduct(variantToProduct(firstGroup, firstGroup.variants[0]));
         }
       })
       .catch(() => null);
@@ -98,8 +112,17 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
-  // Fetch live products from /api/products
+  // Only fetch products once the user clicks a category or enters a search query
   useEffect(() => {
+    if (!shouldShowProducts) {
+      setProducts([]);
+      setTotalResults(0);
+      setTotalPages(1);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -137,6 +160,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
 
     return () => controller.abort();
   }, [
+    shouldShowProducts,
     selection.kategorija,
     selection.podkategorija,
     selection.pod_podkategorija,
@@ -203,7 +227,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
     <div className="min-h-screen bg-[#0A0908] text-[#F5F3F0] flex flex-col">
       <Navbar
         categories={categories}
-        totalProducts={totalCatalogProducts}
+        totalArticles={totalArticles}
         selection={selection}
         onSelectCategory={handleSelectCategoryAndScroll}
         onOpenMobileCategories={() => setMobileCategoryDrawerOpen(true)}
@@ -211,14 +235,15 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
 
       <main className="flex-1">
         <HeroSection
-          totalProducts={totalCatalogProducts}
+          totalProducts={totalSkus}
           onRequestQuote={handleRequestQuote}
           onExploreStore={handleExploreStore}
         />
 
         <FeaturedCategories
           categories={categories}
-          totalProducts={totalCatalogProducts}
+          totalArticles={totalArticles}
+          totalSkus={totalSkus}
           onSelectCategory={handleSelectCategoryAndScroll}
         />
 
@@ -229,7 +254,8 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
 
         <StoreCatalog
           categories={categories}
-          totalCatalogProducts={totalCatalogProducts}
+          totalArticles={totalArticles}
+          totalSkus={totalSkus}
           selection={selection}
           searchQuery={searchQuery}
           sortBy={sortBy}
@@ -239,6 +265,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
           totalPages={totalPages}
           loading={loading}
           error={error}
+          shouldShowProducts={shouldShowProducts}
           mobileDrawerOpen={mobileCategoryDrawerOpen}
           onOpenMobileDrawer={() => setMobileCategoryDrawerOpen(true)}
           onCloseMobileDrawer={() => setMobileCategoryDrawerOpen(false)}
@@ -251,7 +278,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
           onPageChange={handlePageChange}
           onResetFilters={handleResetFilters}
           onRetry={handleRetry}
-          onOpenProductDetail={(product) => setDetailProduct(product)}
+          onOpenProductDetail={(group, sifra) => setDetailState({ group, sifra })}
           onQuickOrder={(product) => setQuickOrderState({ product, quantity: 1 })}
         />
 
@@ -266,8 +293,9 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
       </main>
 
       <ProductDetailModal
-        product={detailProduct}
-        onClose={() => setDetailProduct(null)}
+        group={detailState?.group ?? null}
+        initialSifra={detailState?.sifra}
+        onClose={() => setDetailState(null)}
         onQuickOrder={(product, quantity) =>
           setQuickOrderState({ product, quantity })
         }

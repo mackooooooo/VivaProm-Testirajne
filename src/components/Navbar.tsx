@@ -18,7 +18,7 @@ import { formatCount } from '../utils/storeLogic';
 
 interface NavbarProps {
   categories: MainCategoryNode[];
-  totalProducts: number;
+  totalArticles: number;
   selection: CategorySelection;
   onSelectCategory: (next: CategorySelection) => void;
   onOpenMobileCategories: () => void;
@@ -34,7 +34,7 @@ const NAV_LINKS = [
 
 export function Navbar({
   categories,
-  totalProducts,
+  totalArticles,
   selection,
   onSelectCategory,
   onOpenMobileCategories,
@@ -102,7 +102,6 @@ export function Navbar({
     >
       {/* Row 1: Main Brand Header */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[68px] flex items-center justify-between gap-4">
-        {/* Brand Lockup */}
         <button
           type="button"
           onClick={scrollToTop}
@@ -122,7 +121,7 @@ export function Navbar({
           </span>
         </button>
 
-        {/* Center: Clean Section Navigation Links (Desktop) */}
+        {/* Center: Clean Section Links */}
         <nav aria-label="Главна навигација" className="hidden lg:flex items-center gap-7">
           {NAV_LINKS.map((link) => (
             <a
@@ -135,7 +134,7 @@ export function Navbar({
           ))}
         </nav>
 
-        {/* Right: Cart Button + Phone CTA + Mobile Toggles */}
+        {/* Right: Cart + Phone + Mobile Menu */}
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
@@ -179,16 +178,16 @@ export function Navbar({
         </div>
       </div>
 
-      {/* Row 2: Structured Horizontal Department Bar + Mega-Menu (Desktop) */}
+      {/* Row 2: Horizontal Department Bar + Mega-Menu (Desktop) */}
       <div
         className="hidden lg:block border-t border-[#262320] bg-[#110F0D] relative"
         onMouseLeave={scheduleClose}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-12 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-13 flex items-center justify-between gap-4">
           <nav
             aria-label="Главни категории"
             data-testid="desktop-department-bar"
-            className="flex items-center gap-2"
+            className="flex items-center gap-2.5"
           >
             {categories.map((cat) => {
               const isOwn = cat.name === 'Наши производи';
@@ -218,7 +217,7 @@ export function Navbar({
                   }}
                   aria-expanded={isOpen}
                   aria-haspopup="true"
-                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     isOwn
                       ? isOpen || isSelected
                         ? 'bg-[#F26522] text-[#0A0908] shadow-md shadow-[#F26522]/25'
@@ -240,18 +239,18 @@ export function Navbar({
                   )}
                   <span>{cat.name}</span>
                   <span
-                    className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${
+                    className={`text-xs font-bold px-2 py-0.5 rounded-full tabular-nums ${
                       isOwn
                         ? isOpen || isSelected
                           ? 'bg-[#0A0908]/20 text-[#0A0908]'
                           : 'bg-[#F26522]/25 text-[#FF9B69]'
-                        : 'bg-[#262320] text-[#9B958F]'
+                        : 'bg-[#262320] text-[#C8C2BC]'
                     }`}
                   >
-                    {formatCount(cat.count)}
+                    {formatCount(cat.article_count)}
                   </span>
                   <ChevronDown
-                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                    className={`w-4 h-4 transition-transform duration-150 ${
                       isOpen ? 'rotate-180' : ''
                     }`}
                     aria-hidden="true"
@@ -261,19 +260,16 @@ export function Navbar({
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={() =>
-              handlePick({ kategorija: '', podkategorija: '', pod_podkategorija: '' })
-            }
-            className="inline-flex items-center gap-2 text-xs font-medium text-[#9B958F] hover:text-[#F26522] transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+          <a
+            href="#katalog"
+            className="inline-flex items-center gap-2 text-xs font-medium text-[#9B958F] hover:text-[#F26522] transition-colors whitespace-nowrap tabular-nums"
           >
             <Layers className="w-3.5 h-3.5 text-[#F26522]" aria-hidden="true" />
-            <span>Цел каталог ({formatCount(totalProducts)} артикли)</span>
-          </button>
+            <span>{formatCount(totalArticles)} артикли · Избери категорија</span>
+          </a>
         </div>
 
-        {/* Multi-Column Mega-Menu Panel */}
+        {/* Multi-Column Scrollable Mega-Menu Panel (Bigger Readable Typography) */}
         {activeMegaNode && (
           <div
             role="region"
@@ -281,29 +277,24 @@ export function Navbar({
             data-testid="desktop-mega-menu"
             onMouseEnter={clearCloseTimer}
             onMouseLeave={scheduleClose}
-            className="absolute inset-x-0 top-full bg-[#141210] border-b border-[#262320] shadow-2xl shadow-black/85 z-50"
+            className="absolute inset-x-0 top-full bg-[#141210] border-b border-[#262320] shadow-2xl shadow-black/90 z-50 max-h-[75vh] overflow-y-auto"
           >
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
               {/* Mega-menu Header */}
               <div className="flex items-center justify-between gap-4 pb-4 mb-5 border-b border-[#262320]">
                 <div className="flex items-center gap-3">
                   {activeMegaNode.name === 'Наши производи' && (
-                    <span className="w-8 h-8 rounded-lg bg-[#F26522]/15 border border-[#F26522]/45 flex items-center justify-center">
-                      <Factory className="w-4 h-4 text-[#F26522]" aria-hidden="true" />
+                    <span className="w-9 h-9 rounded-lg bg-[#F26522]/15 border border-[#F26522]/45 flex items-center justify-center">
+                      <Factory className="w-5 h-5 text-[#F26522]" aria-hidden="true" />
                     </span>
                   )}
                   <div>
-                    <div className="font-display text-xl font-bold uppercase tracking-wide text-white flex items-center gap-2.5">
+                    <div className="font-display text-2xl font-bold uppercase tracking-wide text-white flex items-center gap-3">
                       <span>{activeMegaNode.name}</span>
-                      <span className="text-xs font-sans font-semibold px-2 py-0.5 rounded bg-[#1F1C19] border border-[#2F2B27] text-[#F26522] tabular-nums">
-                        {formatCount(activeMegaNode.count)} артикли
+                      <span className="text-xs font-sans font-semibold px-2.5 py-0.5 rounded bg-[#1F1C19] border border-[#2F2B27] text-[#F26522] tabular-nums">
+                        {formatCount(activeMegaNode.article_count)} артикли ({formatCount(activeMegaNode.sku_count)} варијанти)
                       </span>
                     </div>
-                    {activeMegaNode.name === 'Наши производи' && (
-                      <p className="text-xs text-[#9B958F] mt-0.5">
-                        Сопствено производство на бетонски производи во Јосифово — фабрички цени
-                      </p>
-                    )}
                   </div>
                 </div>
 
@@ -316,23 +307,20 @@ export function Navbar({
                       pod_podkategorija: '',
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
                 >
-                  <span>Прикажи ги сите ({formatCount(activeMegaNode.count)})</span>
-                  <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                  <span>Прикажи ги сите ({formatCount(activeMegaNode.article_count)})</span>
+                  <ChevronRight className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
                 </button>
               </div>
 
-              {/* Multi-Column Subcategories + Nested Sub-Subcategories */}
-              <div
-                className={`grid gap-6 ${
-                  activeMegaNode.children.length <= 5
-                    ? 'grid-cols-3 xl:grid-cols-5'
-                    : 'grid-cols-3 xl:grid-cols-4'
-                }`}
-              >
+              {/* Spacious Multi-Column Subcategories + Nested Sub-Subcategories */}
+              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
                 {activeMegaNode.children.map((sub) => (
-                  <div key={sub.name} className="min-w-0">
+                  <div
+                    key={sub.name}
+                    className="min-w-0 rounded-lg bg-[#0F0D0B] border border-[#262320] p-3.5"
+                  >
                     <button
                       type="button"
                       onClick={() =>
@@ -344,11 +332,11 @@ export function Navbar({
                       }
                       className="w-full flex items-baseline justify-between gap-2 pb-2 mb-2 border-b border-[#262320] text-left group cursor-pointer"
                     >
-                      <span className="text-sm font-bold text-white group-hover:text-[#F26522] transition-colors leading-snug">
+                      <span className="text-[15px] font-bold text-white group-hover:text-[#F26522] transition-colors leading-snug">
                         {sub.name}
                       </span>
-                      <span className="text-[11px] font-semibold text-[#F26522] tabular-nums shrink-0">
-                        {formatCount(sub.count)}
+                      <span className="text-xs font-bold text-[#F26522] tabular-nums shrink-0">
+                        {formatCount(sub.article_count)}
                       </span>
                     </button>
 
@@ -370,15 +358,15 @@ export function Navbar({
                                   pod_podkategorija: subSub.name,
                                 })
                               }
-                              className={`w-full flex items-baseline justify-between gap-2 px-2 py-1.5 rounded text-left text-xs transition-colors cursor-pointer ${
+                              className={`w-full flex items-baseline justify-between gap-2 px-2 py-1.5 rounded text-left text-[13.5px] transition-colors cursor-pointer ${
                                 isActiveSubSub
-                                  ? 'bg-[#F26522]/15 text-[#F26522] font-semibold'
-                                  : 'text-[#C8C2BC] hover:bg-[#1B1815] hover:text-white'
+                                  ? 'bg-[#F26522]/20 text-[#FF8C52] font-semibold'
+                                  : 'text-[#D5CFC9] hover:bg-[#1B1815] hover:text-white'
                               }`}
                             >
                               <span className="leading-snug">{subSub.name}</span>
-                              <span className="text-[11px] text-[#7A746E] tabular-nums shrink-0">
-                                {formatCount(subSub.count)}
+                              <span className="text-xs text-[#8A837C] tabular-nums shrink-0">
+                                {formatCount(subSub.article_count)}
                               </span>
                             </button>
                           </li>
@@ -395,12 +383,12 @@ export function Navbar({
 
       {/* Mobile Compact Department Strip (< lg) */}
       <div className="lg:hidden border-t border-[#262320] bg-[#110F0D]">
-        <div className="px-4 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <div className="px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={onOpenMobileCategories}
             data-testid="mobile-header-categories-btn"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1B1815] border border-[#2F2B27] text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1B1815] border border-[#F26522]/60 text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Layers className="w-3.5 h-3.5 text-[#F26522]" aria-hidden="true" />
             <span>Категории</span>
@@ -420,7 +408,7 @@ export function Navbar({
                     pod_podkategorija: '',
                   })
                 }
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                   isOwn
                     ? isSelected
                       ? 'bg-[#F26522] text-[#0A0908]'
@@ -439,8 +427,8 @@ export function Navbar({
                   />
                 )}
                 <span>{cat.name}</span>
-                <span className="text-[10px] opacity-80 tabular-nums">
-                  ({formatCount(cat.count)})
+                <span className="text-[11px] opacity-85 tabular-nums">
+                  ({formatCount(cat.article_count)})
                 </span>
               </button>
             );
@@ -448,7 +436,7 @@ export function Navbar({
         </div>
       </div>
 
-      {/* Responsive Mobile Menu Drawer */}
+      {/* Mobile Menu Drawer */}
       {mobileOpen && (
         <div className="lg:hidden bg-[#110F0D] border-t border-[#262320] max-h-[calc(100vh-116px)] overflow-y-auto">
           <div className="px-4 py-5 space-y-5">
@@ -472,11 +460,11 @@ export function Navbar({
                   setMobileOpen(false);
                   onOpenMobileCategories();
                 }}
-                className="w-full py-3 px-4 rounded-lg bg-[#1B1815] border border-[#F26522]/50 text-white text-sm font-semibold flex items-center justify-between cursor-pointer"
+                className="w-full py-3.5 px-4 rounded-lg bg-[#1B1815] border border-[#F26522]/50 text-white text-sm font-bold flex items-center justify-between cursor-pointer"
               >
                 <span className="flex items-center gap-2">
                   <Layers className="w-4 h-4 text-[#F26522]" aria-hidden="true" />
-                  <span>Разгледај ги сите категории ({formatCount(totalProducts)})</span>
+                  <span>Разгледај ги сите категории ({formatCount(totalArticles)})</span>
                 </span>
                 <ChevronRight className="w-4 h-4 text-[#F26522]" aria-hidden="true" />
               </button>

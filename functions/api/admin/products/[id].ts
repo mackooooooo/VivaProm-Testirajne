@@ -108,8 +108,10 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     }
 
     const product = await context.env.DB.prepare(
-      `SELECT id, sifra, slika_kod, image_filename, naziv_mk, naz_mat_original,
-              prodcenad, kategorija, podkategorija, pod_podkategorija, data_flag, aktiven
+      `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
+              varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
+              naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
+              pod_podkategorija, data_flag, aktiven
        FROM products WHERE id = ?`
     )
       .bind(id)

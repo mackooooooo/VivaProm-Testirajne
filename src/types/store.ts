@@ -1,5 +1,11 @@
 export interface Product {
   id: number;
+  parent_sku?: string;
+  parent_naziv?: string;
+  ima_varijanti?: number;
+  broj_varijanti?: number;
+  varijanta_tip?: string;
+  varijanta_vrednost?: string;
   sifra: string;
   slika_kod: string;
   image_filename: string;
@@ -13,29 +19,97 @@ export interface Product {
   aktiven: number;
 }
 
+export interface ProductVariant {
+  id: number;
+  sifra: string;
+  slika_kod: string;
+  image_filename: string;
+  varijanta_vrednost: string;
+  naziv_mk: string;
+  prodcenad: number;
+}
+
+export interface GroupedProduct {
+  parent_sku: string;
+  parent_naziv: string;
+  ima_varijanti: number;
+  broj_varijanti: number;
+  varijanta_tip: string;
+  min_price: number;
+  max_price: number;
+  default_sifra: string;
+  default_slika_kod: string;
+  kategorija: string;
+  podkategorija: string;
+  pod_podkategorija: string;
+  variants: ProductVariant[];
+}
+
+export function variantToProduct(
+  group: GroupedProduct,
+  variant: ProductVariant
+): Product {
+  return {
+    id: variant.id,
+    parent_sku: group.parent_sku,
+    parent_naziv: group.parent_naziv,
+    ima_varijanti: group.ima_varijanti,
+    broj_varijanti: group.broj_varijanti,
+    varijanta_tip: group.varijanta_tip,
+    varijanta_vrednost: variant.varijanta_vrednost,
+    sifra: variant.sifra,
+    slika_kod: variant.slika_kod,
+    image_filename: variant.image_filename,
+    naziv_mk: variant.naziv_mk,
+    naz_mat_original: '',
+    prodcenad: variant.prodcenad,
+    kategorija: group.kategorija,
+    podkategorija: group.podkategorija,
+    pod_podkategorija: group.pod_podkategorija,
+    data_flag: '',
+    aktiven: 1,
+  };
+}
+
 export interface SubSubCategoryNode {
   name: string;
+  article_count: number;
+  sku_count: number;
   count: number;
 }
 
 export interface SubCategoryNode {
   name: string;
+  article_count: number;
+  sku_count: number;
   count: number;
   children: SubSubCategoryNode[];
 }
 
 export interface MainCategoryNode {
   name: string;
+  article_count: number;
+  sku_count: number;
   count: number;
   children: SubCategoryNode[];
 }
 
 export interface CategoriesResponse {
+  total_parent_articles: number;
+  total_skus: number;
   total_products: number;
   categories: MainCategoryNode[];
 }
 
 export interface ProductsResponse {
+  items: GroupedProduct[];
+  total: number;
+  page: number;
+  totalPages: number;
+}
+
+export interface AdminProductsResponse {
+  ok: true;
   items: Product[];
   total: number;
   page: number;

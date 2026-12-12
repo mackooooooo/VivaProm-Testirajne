@@ -11,47 +11,63 @@ import {
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { buildViberOrderUrl } from '../services/api';
-import type { Product } from '../types/store';
+import {
+  variantToProduct,
+  type GroupedProduct,
+  type Product,
+} from '../types/store';
 import { formatMkdAmount, formatProductPrice } from '../utils/storeLogic';
 import { ProductImage } from './ProductImage';
 
 interface ProductDetailModalProps {
-  product: Product | null;
+  group: GroupedProduct | null;
+  initialSifra?: string;
   onClose: () => void;
   onQuickOrder: (product: Product, quantity: number) => void;
 }
 
 export function ProductDetailModal({
-  product,
+  group,
+  initialSifra,
   onClose,
   onQuickOrder,
 }: ProductDetailModalProps) {
   const { addItem } = useCart();
+  const [selectedSifra, setSelectedSifra] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
 
   useEffect(() => {
-    if (product) {
+    if (group) {
+      setSelectedSifra(
+        initialSifra || group.default_sifra || group.variants[0]?.sifra || ''
+      );
       setQuantity(1);
     }
-  }, [product]);
+  }, [group, initialSifra]);
 
   useEffect(() => {
-    if (!product) return;
+    if (!group) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [product, onClose]);
+  }, [group, onClose]);
 
-  if (!product) return null;
+  if (!group) return null;
 
-  const isOwn = product.kategorija === 'Наши производи';
+  const activeVariant =
+    group.variants.find((v) => v.sifra === selectedSifra) ?? group.variants[0];
+  if (!activeVariant) return null;
+
+  const activeProduct = variantToProduct(group, activeVariant);
+  const isOwn = group.kategorija === 'Наши производи';
+  const hasVariants = group.variants.length > 1;
   const safeQty = Math.max(1, quantity);
-  const totalMkd = (Number(product.prodcenad) || 0) * safeQty;
+  const totalMkd = (Number(activeVariant.prodcenad) || 0) * safeQty;
 
   const viberUrl = buildViberOrderUrl({
-    items: [{ product, quantity: safeQty }],
+    items: [{ product: activeProduct, quantity: safeQty }],
     totalMkd,
   });
 
@@ -78,12 +94,12 @@ export function ProductDetailModal({
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-[#262320]">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#9B958F] min-w-0">
-            <span className="truncate">{product.kategorija}</span>
+            <span className="truncate">{group.kategorija}</span>
             <span aria-hidden="true">›</span>
-            <span className="truncate">{product.podkategorija}</span>
+            <span className="truncate">{group.podkategorija}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono font-semibold text-[#F26522] tabular-nums shrink-0">
-              Шифра: {product.sifra}
+              Шифра: {activeVariant.sifra}
             </span>
           </div>
           <button
@@ -98,14 +114,13 @@ export function ProductDetailModal({
 
         {/* Body */}
         <div className="p-6 space-y-5">
-          {/* Image + Main Info */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
             <div className="sm:col-span-5 aspect-square rounded-lg overflow-hidden border border-[#262320] bg-[#0F0D0B]">
               <ProductImage
-                slikaKod={product.slika_kod}
-                sifra={product.sifra}
-                alt={product.naziv_mk}
-                kategorija={product.kategorija}
+                slikaKod={activeVariant.slika_kod}
+                sifra={activeVariant.sifra}
+                alt={activeVariant.naziv_mk}
+                kategorija={group.kategorija}
                 className="w-full h-full"
               />
             </div>
@@ -113,7 +128,7 @@ export function ProductDetailModal({
             <div className="sm:col-span-7 space-y-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 {isOwn && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F26522]/15 border border-[#F26522]/50 text-[11px] font-bold uppercase tracking-wider text-[#F26522]">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-[#F26522]/15 border border-[#F26522]/50 text-xs font-bold uppercase tracking-wider text-[#F26522]">
                     <Star className="w-3 h-3 fill-[#F26522]" aria-hidden="true" />
                     <span>Наши производи</span>
                   </span>
@@ -128,33 +143,50 @@ export function ProductDetailModal({
                 id="pdp-modal-title"
                 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-tight text-white leading-tight"
               >
-                {product.naziv_mk}
+                {group.parent_naziv}
               </h2>
+
+              {hasVariants && (
+                <div className="text-xs text-[#C8C2BC]">
+                  Избрана варијанта:{' '}
+                  <span className="font-semibold text-white">
+                    {activeVariant.naziv_mk}
+                  </span>
+                </div>
+              )}
 
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-[#0A0908] border border-[#262320] text-xs font-mono text-[#D5CFC9] tabular-nums">
                 <span className="text-[#9B958F]">Шифра:</span>
-                <span className="font-bold text-white">{product.sifra}</span>
+                <span
+                  data-testid="pdp-active-sifra"
+                  className="font-bold text-white"
+                >
+                  {activeVariant.sifra}
+                </span>
               </div>
 
               <div className="text-xs text-[#9B958F] space-y-1 pt-1">
                 <div>
-                  Оддел: <span className="text-[#D5CFC9]">{product.kategorija}</span>
+                  Оддел: <span className="text-[#D5CFC9]">{group.kategorija}</span>
                 </div>
                 <div>
                   Поткатегорија:{' '}
-                  <span className="text-[#D5CFC9]">{product.podkategorija}</span>
+                  <span className="text-[#D5CFC9]">{group.podkategorija}</span>
                 </div>
                 <div>
                   Група:{' '}
-                  <span className="text-[#D5CFC9]">{product.pod_podkategorija}</span>
+                  <span className="text-[#D5CFC9]">{group.pod_podkategorija}</span>
                 </div>
               </div>
 
               <div className="pt-2">
-                <div className="font-display text-3xl font-bold text-[#F26522] tabular-nums">
-                  {formatProductPrice(product.prodcenad)}
+                <div
+                  data-testid="pdp-active-price"
+                  className="font-display text-3xl font-bold text-[#F26522] tabular-nums"
+                >
+                  {formatProductPrice(activeVariant.prodcenad)}
                 </div>
-                {product.prodcenad > 0 && (
+                {activeVariant.prodcenad > 0 && (
                   <div className="text-xs text-[#9B958F] mt-0.5">
                     Малопродажна цена со ДДВ
                   </div>
@@ -162,6 +194,45 @@ export function ProductDetailModal({
               </div>
             </div>
           </div>
+
+          {/* All Selectable Dimension Variants */}
+          {hasVariants && (
+            <div className="pt-4 border-t border-[#262320]">
+              <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#9B958F] mb-3">
+                {group.varijanta_tip || 'Избери димензија / варијанта'} (
+                {group.variants.length}):
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                {group.variants.map((variant) => {
+                  const isSelected = variant.sifra === activeVariant.sifra;
+                  return (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      onClick={() => setSelectedSifra(variant.sifra)}
+                      className={`p-3 rounded-lg border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#F26522]/15 border-[#F26522] text-white'
+                          : 'bg-[#0F0D0B] border-[#262320] hover:border-[#F26522]/60 text-[#D5CFC9]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold truncate">
+                          {variant.varijanta_vrednost || variant.naziv_mk}
+                        </div>
+                        <div className="text-[11px] font-mono text-[#9B958F]">
+                          Шифра: {variant.sifra}
+                        </div>
+                      </div>
+                      <span className="font-display text-base font-bold text-[#F26522] tabular-nums shrink-0">
+                        {formatProductPrice(variant.prodcenad)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Quantity Picker */}
           <div className="pt-4 border-t border-[#262320]">
@@ -216,9 +287,11 @@ export function ProductDetailModal({
               </div>
 
               <div className="text-right">
-                <div className="text-xs text-[#9B958F]">Вкупно за избраната количина</div>
+                <div className="text-xs text-[#9B958F]">
+                  Вкупно за избраната количина
+                </div>
                 <div className="font-display text-2xl font-bold text-white tabular-nums">
-                  {product.prodcenad > 0
+                  {activeVariant.prodcenad > 0
                     ? formatMkdAmount(totalMkd)
                     : 'По договор'}
                 </div>
@@ -238,7 +311,7 @@ export function ProductDetailModal({
             <button
               type="button"
               onClick={() => {
-                addItem(product, safeQty);
+                addItem(activeProduct, safeQty);
                 onClose();
               }}
               className="w-full py-3.5 px-5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-display text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
@@ -251,7 +324,7 @@ export function ProductDetailModal({
               type="button"
               onClick={() => {
                 onClose();
-                onQuickOrder(product, safeQty);
+                onQuickOrder(activeProduct, safeQty);
               }}
               className="w-full py-3.5 px-5 rounded-md bg-[#1B1815] hover:bg-[#24201C] border border-[#2F2B27] hover:border-[#F26522] text-white font-display text-sm font-semibold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >

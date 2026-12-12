@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 /**
- * Converts vivaprom_products.csv into safe batched SQL files for Cloudflare D1
+ * Converts vivaprom_products_v2.csv into safe batched SQL files for Cloudflare D1
  * (50 rows per INSERT OR IGNORE statement, 1000 rows per file) and optionally
- * executes schema.sql + all batch files via `npx wrangler d1 execute`.
+ * recreates the products table + imports all batch files via `npx wrangler d1 execute`.
  *
  * Usage:
  *   node scripts/import-d1.mjs                 # generate SQL batches only
- *   node scripts/import-d1.mjs --local         # generate + import to local D1
- *   node scripts/import-d1.mjs --remote        # generate + import to remote D1
+ *   node scripts/import-d1.mjs --local         # generate + re-import to local D1
+ *   node scripts/import-d1.mjs --remote        # generate + re-import to remote D1
  *   node scripts/import-d1.mjs --local --remote
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -21,8 +22,8 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 
 const CSV_CANDIDATES = [
-  path.join(ROOT_DIR, 'vivaprom_products.csv'),
-  path.join(ROOT_DIR, 'articles', 'vivaprom_products.csv'),
+  path.join(ROOT_DIR, 'vivaprom_products_v2.csv'),
+  path.join(ROOT_DIR, 'articles', 'vivaprom_products_v2.csv'),
 ];
 
 const BATCH_DIR = path.join(ROOT_DIR, 'scripts', 'sql-batches');
@@ -88,12 +89,17 @@ function sqlNumber(val) {
   return Number.isFinite(num) ? String(num) : '0';
 }
 
+function sqlInt(val, fallback = 0) {
+  const num = Number.parseInt(String(val ?? ''), 10);
+  return Number.isFinite(num) ? String(num) : String(fallback);
+}
+
 function findCsvPath() {
   for (const candidate of CSV_CANDIDATES) {
     if (fs.existsSync(candidate)) return candidate;
   }
   throw new Error(
-    `vivaprom_products.csv not found. Checked:\n${CSV_CANDIDATES.join('\n')}`
+    `vivaprom_products_v2.csv not found. Checked:\n${CSV_CANDIDATES.join('\n')}`
   );
 }
 
@@ -107,6 +113,12 @@ function generateBatches() {
   const parsed = parseCSV(raw);
   const header = parsed[0].map((h) => h.trim());
   const expected = [
+    'parent_sku',
+    'parent_naziv',
+    'ima_varijanti',
+    'broj_varijanti',
+    'varijanta_tip',
+    'varijanta_vrednost',
     'sifra',
     'slika_kod',
     'image_filename',
@@ -138,6 +150,12 @@ function generateBatches() {
     const chunk = dataRows.slice(i, i + ROWS_PER_INSERT);
     const valuesSql = chunk
       .map((r) => {
+        const parent_sku = String(r[idx.parent_sku] ?? '').trim();
+        const parent_naziv = String(r[idx.parent_naziv] ?? '').trim();
+        const ima_varijanti = sqlInt(r[idx.ima_varijanti], 0);
+        const broj_varijanti = sqlInt(r[idx.broj_varijanti], 1);
+        const varijanta_tip = String(r[idx.varijanta_tip] ?? '').trim();
+        const varijanta_vrednost = String(r[idx.varijanta_vrednost] ?? '').trim();
         const sifra = String(r[idx.sifra] ?? '').trim();
         const slika_kod = String(r[idx.slika_kod] ?? '').trim();
         const image_filename = String(r[idx.image_filename] ?? '').trim();
@@ -149,12 +167,12 @@ function generateBatches() {
         const pod_podkategorija = String(r[idx.pod_podkategorija] ?? '').trim();
         const data_flag = String(r[idx.data_flag] ?? '').trim();
 
-        return `(${sqlString(sifra)}, ${sqlString(slika_kod)}, ${sqlString(image_filename)}, ${sqlString(naziv_mk)}, ${sqlString(naz_mat_original)}, ${prodcenad}, ${sqlString(kategorija)}, ${sqlString(podkategorija)}, ${sqlString(pod_podkategorija)}, ${sqlString(data_flag)}, 1)`;
+        return `(${sqlString(parent_sku)}, ${sqlString(parent_naziv)}, ${ima_varijanti}, ${broj_varijanti}, ${sqlString(varijanta_tip)}, ${sqlString(varijanta_vrednost)}, ${sqlString(sifra)}, ${sqlString(slika_kod)}, ${sqlString(image_filename)}, ${sqlString(naziv_mk)}, ${sqlString(naz_mat_original)}, ${prodcenad}, ${sqlString(kategorija)}, ${sqlString(podkategorija)}, ${sqlString(pod_podkategorija)}, ${sqlString(data_flag)}, 1)`;
       })
       .join(',\n');
 
     insertStatements.push(
-      `INSERT OR IGNORE INTO products (sifra, slika_kod, image_filename, naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija, pod_podkategorija, data_flag, aktiven) VALUES\n${valuesSql};`
+      `INSERT OR IGNORE INTO products (parent_sku, parent_naziv, ima_varijanti, broj_varijanti, varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename, naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija, pod_podkategorija, data_flag, aktiven) VALUES\n${valuesSql};`
     );
   }
 
@@ -168,14 +186,28 @@ function generateBatches() {
     batchFiles.push(filePath);
   }
 
+  const combinedPath = path.join(BATCH_DIR, 'all_products_v2.sql');
+  const combinedSql = insertStatements.join('\n\n') + '\n';
+  fs.writeFileSync(combinedPath, combinedSql, 'utf8');
+  const md5 = crypto
+    .createHash('md5')
+    .update(Buffer.from(combinedSql, 'utf8'))
+    .digest('hex');
+
   console.log(
-    `Generated ${batchFiles.length} SQL batch files for ${dataRows.length} products in ${path.relative(ROOT_DIR, BATCH_DIR)}`
+    `Generated ${batchFiles.length} SQL batch files for ${dataRows.length} v2 rows in ${path.relative(ROOT_DIR, BATCH_DIR)} (combined md5: ${md5})`
   );
-  return { totalRows: dataRows.length, batchFiles };
+  return { totalRows: dataRows.length, batchFiles, combinedPath, md5 };
 }
 
 function runWrangler(args) {
-  const wranglerBin = path.join(ROOT_DIR, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
+  const wranglerBin = path.join(
+    ROOT_DIR,
+    'node_modules',
+    'wrangler',
+    'bin',
+    'wrangler.js'
+  );
   if (fs.existsSync(wranglerBin)) {
     execFileSync(process.execPath, [wranglerBin, ...args], {
       cwd: ROOT_DIR,
@@ -191,14 +223,7 @@ function runWrangler(args) {
 }
 
 function executeTarget(targetFlag, batchFiles) {
-  console.log(`\n=== Executing schema + ${batchFiles.length} batches on ${targetFlag} D1 ===`);
-  runWrangler(['d1', 'execute', DB_NAME, targetFlag, '--yes', '--file', SCHEMA_FILE]);
-  for (let i = 0; i < batchFiles.length; i++) {
-    const file = batchFiles[i];
-    console.log(`[${targetFlag}] Importing ${i + 1}/${batchFiles.length}: ${path.basename(file)}`);
-    runWrangler(['d1', 'execute', DB_NAME, targetFlag, '--yes', '--file', file]);
-  }
-  console.log(`[${targetFlag}] Verifying counts...`);
+  console.log(`\n=== Recreating products table + importing ${batchFiles.length} batches on ${targetFlag} D1 ===`);
   runWrangler([
     'd1',
     'execute',
@@ -206,7 +231,23 @@ function executeTarget(targetFlag, batchFiles) {
     targetFlag,
     '--yes',
     '--command',
-    'SELECT COUNT(*) AS total_products FROM products; SELECT kategorija, COUNT(*) AS cnt FROM products GROUP BY kategorija;',
+    'DROP TABLE IF EXISTS products;',
+  ]);
+  runWrangler(['d1', 'execute', DB_NAME, targetFlag, '--yes', '--file', SCHEMA_FILE]);
+  for (let i = 0; i < batchFiles.length; i++) {
+    const file = batchFiles[i];
+    console.log(`[${targetFlag}] Importing ${i + 1}/${batchFiles.length}: ${path.basename(file)}`);
+    runWrangler(['d1', 'execute', DB_NAME, targetFlag, '--yes', '--file', file]);
+  }
+  console.log(`[${targetFlag}] Verifying v2 counts...`);
+  runWrangler([
+    'd1',
+    'execute',
+    DB_NAME,
+    targetFlag,
+    '--yes',
+    '--command',
+    'SELECT COUNT(*) AS total_skus, COUNT(DISTINCT parent_sku) AS total_parent_articles FROM products; SELECT kategorija, COUNT(DISTINCT parent_sku) AS article_count, COUNT(*) AS sku_count FROM products GROUP BY kategorija;',
   ]);
 }
 

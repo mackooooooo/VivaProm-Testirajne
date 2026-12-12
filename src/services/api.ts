@@ -1,7 +1,9 @@
 import { BUSINESS_CONFIG } from '../config/business';
 import type {
+  AdminProductsResponse,
   CategoriesResponse,
   CreateOrderResponse,
+  GroupedProduct,
   OrderItem,
   OrderRecord,
   OrderStatus,
@@ -118,6 +120,17 @@ export async function fetchProducts(
   return parseJsonOrThrow<ProductsResponse>(res);
 }
 
+export async function fetchProductByParentSku(
+  parentSku: string,
+  signal?: AbortSignal
+): Promise<{ ok: true; product: GroupedProduct }> {
+  const res = await fetch(
+    `/api/products/${encodeURIComponent(parentSku)}`,
+    { signal }
+  );
+  return parseJsonOrThrow<{ ok: true; product: GroupedProduct }>(res);
+}
+
 export async function submitOrder(payload: {
   customer_name: string;
   phone: string;
@@ -135,7 +148,9 @@ export async function submitOrder(payload: {
 
 // --- Admin API Helpers ---
 
-export async function adminLogin(password: string): Promise<{ ok: true; token: string }> {
+export async function adminLogin(
+  password: string
+): Promise<{ ok: true; token: string }> {
   const res = await fetch('/api/admin/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -192,7 +207,7 @@ export async function fetchAdminProducts(
     page?: number;
     limit?: number;
   }
-): Promise<ProductsResponse & { ok: true }> {
+): Promise<AdminProductsResponse> {
   const search = new URLSearchParams();
   if (params.q?.trim()) search.set('q', params.q.trim());
   if (params.kategorija) search.set('kategorija', params.kategorija);
@@ -205,7 +220,7 @@ export async function fetchAdminProducts(
   const res = await fetch(`/api/admin/products${qs ? `?${qs}` : ''}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return parseJsonOrThrow<ProductsResponse & { ok: true }>(res);
+  return parseJsonOrThrow<AdminProductsResponse>(res);
 }
 
 export async function updateAdminProduct(

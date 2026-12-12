@@ -1,9 +1,27 @@
 import {
   errorResponse,
   jsonResponse,
+  sortVariantsNaturally,
   type Env,
+  type GroupedProduct,
   type ProductRow,
+  type ProductVariant,
 } from './_shared/types';
+
+interface GroupedRowSummary {
+  parent_sku: string;
+  parent_naziv: string;
+  ima_varijanti: number;
+  broj_varijanti: number;
+  varijanta_tip: string;
+  min_pos_price: number | null;
+  min_price_raw: number;
+  max_price: number;
+  kategorija: string;
+  podkategorija: string;
+  pod_podkategorija: string;
+  first_id: number;
+}
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
@@ -43,35 +61,38 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       const qUpper = q.toUpperCase();
       const qLower = q.toLowerCase();
       whereClauses.push(
-        '(sifra LIKE ? OR naziv_mk LIKE ? OR naziv_mk LIKE ? OR naziv_mk LIKE ? OR naz_mat_original LIKE ?)'
+        `(
+          sifra LIKE ? OR
+          parent_sku LIKE ? OR
+          parent_naziv LIKE ? OR
+          parent_naziv LIKE ? OR
+          parent_naziv LIKE ? OR
+          naziv_mk LIKE ? OR
+          naziv_mk LIKE ? OR
+          naziv_mk LIKE ? OR
+          naz_mat_original LIKE ? OR
+          varijanta_vrednost LIKE ? OR
+          varijanta_vrednost LIKE ?
+        )`
       );
       bindings.push(
         `%${q}%`,
         `%${q}%`,
+        `%${q}%`,
         `%${qUpper}%`,
         `%${qLower}%`,
-        `%${q}%`
+        `%${q}%`,
+        `%${qUpper}%`,
+        `%${qLower}%`,
+        `%${q}%`,
+        `%${q}%`,
+        `%${qUpper}%`
       );
     }
 
     const whereSql = `WHERE ${whereClauses.join(' AND ')}`;
 
-    let orderSql =
-      "ORDER BY CASE kategorija WHEN 'Наши производи' THEN 0 WHEN 'Железарија' THEN 1 ELSE 2 END ASC, id ASC";
-    if (sort === 'price_asc') {
-      orderSql =
-        'ORDER BY CASE WHEN prodcenad > 0 THEN 0 ELSE 1 END ASC, prodcenad ASC, id ASC';
-    } else if (sort === 'price_desc') {
-      orderSql = 'ORDER BY prodcenad DESC, id ASC';
-    } else if (sort === 'name_asc') {
-      orderSql = 'ORDER BY naziv_mk ASC, id ASC';
-    } else if (q) {
-      // Exact sifra match first when searching
-      orderSql =
-        'ORDER BY CASE WHEN sifra = ? THEN 0 WHEN sifra LIKE ? THEN 1 ELSE 2 END ASC, id ASC';
-    }
-
-    const countQuery = `SELECT COUNT(*) AS total FROM products ${whereSql}`;
+    const countQuery = `SELECT COUNT(DISTINCT parent_sku) AS total FROM products ${whereSql}`;
     const countResult = await context.env.DB.prepare(countQuery)
       .bind(...bindings)
       .first<{ total: number }>();
@@ -79,28 +100,151 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     const total = Number(countResult?.total ?? 0);
     const totalPages = Math.max(1, Math.ceil(total / limit));
 
-    const dataBindings: (string | number)[] = [...bindings];
-    if (!sort && q) {
-      dataBindings.push(q, `${q}%`);
+    if (total === 0) {
+      return jsonResponse(
+        { items: [], total: 0, page, totalPages: 1 },
+        200,
+        { 'Cache-Control': 'public, s-maxage=300' }
+      );
     }
-    dataBindings.push(limit, offset);
 
-    const dataQuery = `
-      SELECT id, sifra, slika_kod, image_filename, naziv_mk, naz_mat_original,
-             prodcenad, kategorija, podkategorija, pod_podkategorija, data_flag, aktiven
+    let orderSql =
+      "ORDER BY CASE MIN(kategorija) WHEN 'Наши производи' THEN 0 WHEN 'Железарија' THEN 1 ELSE 2 END ASC, MIN(id) ASC";
+    const orderBindings: (string | number)[] = [];
+
+    if (sort === 'price_asc') {
+      orderSql =
+        'ORDER BY CASE WHEN MIN(CASE WHEN prodcenad > 0 THEN prodcenad ELSE NULL END) IS NOT NULL THEN 0 ELSE 1 END ASC, COALESCE(MIN(CASE WHEN prodcenad > 0 THEN prodcenad ELSE NULL END), 0) ASC, MIN(id) ASC';
+    } else if (sort === 'price_desc') {
+      orderSql = 'ORDER BY MAX(prodcenad) DESC, MIN(id) ASC';
+    } else if (sort === 'name_asc') {
+      orderSql = 'ORDER BY MIN(parent_naziv) ASC, MIN(id) ASC';
+    } else if (q) {
+      orderSql =
+        'ORDER BY MAX(CASE WHEN sifra = ? OR parent_sku = ? THEN 2 WHEN sifra LIKE ? THEN 1 ELSE 0 END) DESC, MIN(id) ASC';
+      orderBindings.push(q, q, `${q}%`);
+    }
+
+    const groupQuery = `
+      SELECT
+        parent_sku,
+        MIN(parent_naziv) AS parent_naziv,
+        MAX(ima_varijanti) AS ima_varijanti,
+        COUNT(*) AS broj_varijanti,
+        MAX(varijanta_tip) AS varijanta_tip,
+        MIN(CASE WHEN prodcenad > 0 THEN prodcenad ELSE NULL END) AS min_pos_price,
+        MIN(prodcenad) AS min_price_raw,
+        MAX(prodcenad) AS max_price,
+        MIN(kategorija) AS kategorija,
+        MIN(podkategorija) AS podkategorija,
+        MIN(pod_podkategorija) AS pod_podkategorija,
+        MIN(id) AS first_id
       FROM products
       ${whereSql}
+      GROUP BY parent_sku
       ${orderSql}
       LIMIT ? OFFSET ?
     `;
 
-    const rows = await context.env.DB.prepare(dataQuery)
-      .bind(...dataBindings)
-      .all<ProductRow>();
+    const groupRows = await context.env.DB.prepare(groupQuery)
+      .bind(...bindings, ...orderBindings, limit, offset)
+      .all<GroupedRowSummary>();
+
+    const parents = groupRows.results ?? [];
+    if (parents.length === 0) {
+      return jsonResponse(
+        { items: [], total, page, totalPages },
+        200,
+        { 'Cache-Control': 'public, s-maxage=300' }
+      );
+    }
+
+    // Fetch all active variants for the returned parent_sku page in 1 indexed query
+    const parentSkus = parents.map((p) => p.parent_sku);
+    const placeholders = parentSkus.map(() => '?').join(', ');
+    const variantsResult = await context.env.DB.prepare(
+      `SELECT id, parent_sku, sifra, slika_kod, image_filename, varijanta_vrednost, naziv_mk, prodcenad
+       FROM products
+       WHERE aktiven = 1 AND parent_sku IN (${placeholders})`
+    )
+      .bind(...parentSkus)
+      .all<
+        Pick<
+          ProductRow,
+          | 'id'
+          | 'parent_sku'
+          | 'sifra'
+          | 'slika_kod'
+          | 'image_filename'
+          | 'varijanta_vrednost'
+          | 'naziv_mk'
+          | 'prodcenad'
+        >
+      >();
+
+    const variantsByParent = new Map<string, ProductVariant[]>();
+    for (const row of variantsResult.results ?? []) {
+      const list = variantsByParent.get(row.parent_sku) ?? [];
+      list.push({
+        id: row.id,
+        sifra: row.sifra,
+        slika_kod: row.slika_kod,
+        image_filename: row.image_filename,
+        varijanta_vrednost: row.varijanta_vrednost || '',
+        naziv_mk: row.naziv_mk,
+        prodcenad: Number(row.prodcenad) || 0,
+      });
+      variantsByParent.set(row.parent_sku, list);
+    }
+
+    const qLower = q.toLowerCase();
+
+    const items: GroupedProduct[] = parents.map((p) => {
+      const sortedVariants = sortVariantsNaturally(
+        variantsByParent.get(p.parent_sku) ?? []
+      );
+      const posPrices = sortedVariants
+        .map((v) => v.prodcenad)
+        .filter((pr) => pr > 0);
+      const allPrices = sortedVariants.map((v) => v.prodcenad);
+      const minPrice =
+        posPrices.length > 0
+          ? Math.min(...posPrices)
+          : allPrices.length > 0
+            ? Math.min(...allPrices)
+            : Number(p.min_price_raw) || 0;
+      const maxPrice =
+        allPrices.length > 0 ? Math.max(...allPrices) : Number(p.max_price) || 0;
+
+      // If user searched a specific variant sifra, default to that variant
+      const matchedVariant = qLower
+        ? sortedVariants.find(
+            (v) =>
+              v.sifra.toLowerCase() === qLower ||
+              v.sifra.toLowerCase().includes(qLower)
+          ) ?? sortedVariants[0]
+        : sortedVariants[0];
+
+      return {
+        parent_sku: p.parent_sku,
+        parent_naziv: p.parent_naziv,
+        ima_varijanti: sortedVariants.length > 1 ? 1 : 0,
+        broj_varijanti: sortedVariants.length || 1,
+        varijanta_tip: p.varijanta_tip || '',
+        min_price: minPrice,
+        max_price: maxPrice,
+        default_sifra: matchedVariant?.sifra ?? '',
+        default_slika_kod: matchedVariant?.slika_kod ?? '',
+        kategorija: p.kategorija,
+        podkategorija: p.podkategorija,
+        pod_podkategorija: p.pod_podkategorija,
+        variants: sortedVariants,
+      };
+    });
 
     return jsonResponse(
       {
-        items: rows.results ?? [],
+        items,
         total,
         page,
         totalPages,

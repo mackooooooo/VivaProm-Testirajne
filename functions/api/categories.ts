@@ -9,22 +9,29 @@ interface CategoryCountRow {
   kategorija: string;
   podkategorija: string;
   pod_podkategorija: string;
-  count: number;
+  article_count: number;
+  sku_count: number;
 }
 
 interface SubSubNode {
   name: string;
+  article_count: number;
+  sku_count: number;
   count: number;
 }
 
 interface SubNode {
   name: string;
+  article_count: number;
+  sku_count: number;
   count: number;
   children: SubSubNode[];
 }
 
 interface MainNode {
   name: string;
+  article_count: number;
+  sku_count: number;
   count: number;
   children: SubNode[];
 }
@@ -32,7 +39,12 @@ interface MainNode {
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
     const query = `
-      SELECT kategorija, podkategorija, pod_podkategorija, COUNT(*) AS count
+      SELECT
+        kategorija,
+        podkategorija,
+        pod_podkategorija,
+        COUNT(DISTINCT parent_sku) AS article_count,
+        COUNT(*) AS sku_count
       FROM products
       WHERE aktiven = 1
       GROUP BY kategorija, podkategorija, pod_podkategorija
@@ -42,29 +54,46 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
     const mainMap = new Map<
       string,
-      { count: number; subs: Map<string, { count: number; subSubs: SubSubNode[] }> }
+      {
+        article_count: number;
+        sku_count: number;
+        subs: Map<
+          string,
+          { article_count: number; sku_count: number; subSubs: SubSubNode[] }
+        >;
+      }
     >();
 
-    let totalProducts = 0;
+    let totalArticles = 0;
+    let totalSkus = 0;
 
     for (const row of rows) {
-      const cnt = Number(row.count) || 0;
-      totalProducts += cnt;
+      const aCnt = Number(row.article_count) || 0;
+      const sCnt = Number(row.sku_count) || 0;
+      totalArticles += aCnt;
+      totalSkus += sCnt;
 
       let mainEntry = mainMap.get(row.kategorija);
       if (!mainEntry) {
-        mainEntry = { count: 0, subs: new Map() };
+        mainEntry = { article_count: 0, sku_count: 0, subs: new Map() };
         mainMap.set(row.kategorija, mainEntry);
       }
-      mainEntry.count += cnt;
+      mainEntry.article_count += aCnt;
+      mainEntry.sku_count += sCnt;
 
       let subEntry = mainEntry.subs.get(row.podkategorija);
       if (!subEntry) {
-        subEntry = { count: 0, subSubs: [] };
+        subEntry = { article_count: 0, sku_count: 0, subSubs: [] };
         mainEntry.subs.set(row.podkategorija, subEntry);
       }
-      subEntry.count += cnt;
-      subEntry.subSubs.push({ name: row.pod_podkategorija, count: cnt });
+      subEntry.article_count += aCnt;
+      subEntry.sku_count += sCnt;
+      subEntry.subSubs.push({
+        name: row.pod_podkategorija,
+        article_count: aCnt,
+        sku_count: sCnt,
+        count: aCnt,
+      });
     }
 
     const orderIndex = (name: string): number => {
@@ -76,25 +105,39 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       .sort((a, b) => {
         const diff = orderIndex(a[0]) - orderIndex(b[0]);
         if (diff !== 0) return diff;
-        return b[1].count - a[1].count;
+        return b[1].article_count - a[1].article_count;
       })
       .map(([name, mainEntry]) => ({
         name,
-        count: mainEntry.count,
+        article_count: mainEntry.article_count,
+        sku_count: mainEntry.sku_count,
+        count: mainEntry.article_count,
         children: Array.from(mainEntry.subs.entries())
-          .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0], 'mk'))
+          .sort(
+            (a, b) =>
+              b[1].article_count - a[1].article_count ||
+              b[1].sku_count - a[1].sku_count ||
+              a[0].localeCompare(b[0], 'mk')
+          )
           .map(([subName, subEntry]) => ({
             name: subName,
-            count: subEntry.count,
+            article_count: subEntry.article_count,
+            sku_count: subEntry.sku_count,
+            count: subEntry.article_count,
             children: subEntry.subSubs.sort(
-              (a, b) => b.count - a.count || a.name.localeCompare(b.name, 'mk')
+              (a, b) =>
+                b.article_count - a.article_count ||
+                b.sku_count - a.sku_count ||
+                a.name.localeCompare(b.name, 'mk')
             ),
           })),
       }));
 
     return jsonResponse(
       {
-        total_products: totalProducts,
+        total_parent_articles: totalArticles,
+        total_skus: totalSkus,
+        total_products: totalSkus,
         categories,
       },
       200,

@@ -12,6 +12,12 @@ export interface Env {
 
 export interface ProductRow {
   id: number;
+  parent_sku: string;
+  parent_naziv: string;
+  ima_varijanti: number;
+  broj_varijanti: number;
+  varijanta_tip: string;
+  varijanta_vrednost: string;
   sifra: string;
   slika_kod: string;
   image_filename: string;
@@ -23,6 +29,32 @@ export interface ProductRow {
   pod_podkategorija: string;
   data_flag: string;
   aktiven: number;
+}
+
+export interface ProductVariant {
+  id: number;
+  sifra: string;
+  slika_kod: string;
+  image_filename: string;
+  varijanta_vrednost: string;
+  naziv_mk: string;
+  prodcenad: number;
+}
+
+export interface GroupedProduct {
+  parent_sku: string;
+  parent_naziv: string;
+  ima_varijanti: number;
+  broj_varijanti: number;
+  varijanta_tip: string;
+  min_price: number;
+  max_price: number;
+  default_sifra: string;
+  default_slika_kod: string;
+  kategorija: string;
+  podkategorija: string;
+  pod_podkategorija: string;
+  variants: ProductVariant[];
 }
 
 export interface OrderItemPayload {
@@ -73,4 +105,23 @@ export function jsonResponse(
 
 export function errorResponse(message: string, status = 400): Response {
   return jsonResponse({ ok: false, error: message }, status);
+}
+
+/**
+ * Natural numeric comparator for dimension values like "1.8M", "2.0M", "Ф-50", "Ф-110", "10x12".
+ */
+export function sortVariantsNaturally<T extends { varijanta_vrednost: string; prodcenad: number; id: number }>(
+  list: T[]
+): T[] {
+  const collator = new Intl.Collator('mk', { numeric: true, sensitivity: 'base' });
+  return [...list].sort((a, b) => {
+    const va = a.varijanta_vrednost || '';
+    const vb = b.varijanta_vrednost || '';
+    if (va && vb) {
+      const cmp = collator.compare(va, vb);
+      if (cmp !== 0) return cmp;
+    }
+    if (a.prodcenad !== b.prodcenad) return a.prodcenad - b.prodcenad;
+    return a.id - b.id;
+  });
 }

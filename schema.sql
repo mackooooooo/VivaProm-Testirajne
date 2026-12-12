@@ -1,8 +1,14 @@
--- ВИВА ПРОМ (Viva Prom) D1 Database Schema
+-- ВИВА ПРОМ (Viva Prom) D1 Database Schema (v2 — Grouped Parent Articles & Variants)
 -- SQLite / Cloudflare D1
 
 CREATE TABLE IF NOT EXISTS products (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  parent_sku TEXT NOT NULL,
+  parent_naziv TEXT NOT NULL,
+  ima_varijanti INTEGER DEFAULT 0,
+  broj_varijanti INTEGER DEFAULT 1,
+  varijanta_tip TEXT DEFAULT '',
+  varijanta_vrednost TEXT DEFAULT '',
   sifra TEXT NOT NULL,
   slika_kod TEXT UNIQUE NOT NULL,
   image_filename TEXT NOT NULL,
@@ -16,8 +22,10 @@ CREATE TABLE IF NOT EXISTS products (
   aktiven INTEGER DEFAULT 1
 );
 
+CREATE INDEX IF NOT EXISTS idx_products_parent_sku ON products (parent_sku);
 CREATE INDEX IF NOT EXISTS idx_products_sifra ON products (sifra);
 CREATE INDEX IF NOT EXISTS idx_products_naziv_mk ON products (naziv_mk);
+CREATE INDEX IF NOT EXISTS idx_products_parent_naziv ON products (parent_naziv);
 CREATE INDEX IF NOT EXISTS idx_products_aktiven ON products (aktiven);
 CREATE INDEX IF NOT EXISTS idx_products_categories ON products (kategorija, podkategorija, pod_podkategorija);
 CREATE INDEX IF NOT EXISTS idx_products_aktiven_categories ON products (aktiven, kategorija, podkategorija, pod_podkategorija);
