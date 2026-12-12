@@ -43,6 +43,7 @@ interface StoreCatalogProps {
   onSortChange: (sort: SortOption) => void;
   onPageChange: (page: number) => void;
   onResetFilters: () => void;
+  onRetry: () => void;
   onOpenProductDetail: (product: Product) => void;
   onQuickOrder: (product: Product) => void;
 }
@@ -81,6 +82,7 @@ export function StoreCatalog({
   onSortChange,
   onPageChange,
   onResetFilters,
+  onRetry,
   onOpenProductDetail,
   onQuickOrder,
 }: StoreCatalogProps) {
@@ -234,6 +236,84 @@ export function StoreCatalog({
             </div>
           </div>
         </div>
+
+        {/* Main Categories Quick Selector Bar (directly above products on all viewports) */}
+        {categories.length > 0 && (
+          <div
+            data-testid="catalog-main-categories"
+            aria-label="Главни категории во каталог"
+            className="mb-5 flex flex-wrap items-center gap-2.5"
+          >
+            <button
+              type="button"
+              onClick={() =>
+                onSelectCategory({
+                  kategorija: '',
+                  podkategorija: '',
+                  pod_podkategorija: '',
+                })
+              }
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                !selection.kategorija
+                  ? 'bg-[#F26522] border-[#F26522] text-[#0A0908]'
+                  : 'bg-[#141210] border-[#262320] text-[#D5CFC9] hover:border-[#F26522]/70 hover:text-white'
+              }`}
+            >
+              <span>Сите артикли</span>
+              <span
+                className={`text-xs tabular-nums ${
+                  !selection.kategorija ? 'text-[#0A0908]/80' : 'text-[#9B958F]'
+                }`}
+              >
+                ({formatCount(totalCatalogProducts)})
+              </span>
+            </button>
+
+            {categories.map((cat) => {
+              const isOwn = cat.name === 'Наши производи';
+              const isActive = selection.kategorija === cat.name;
+              return (
+                <button
+                  key={cat.name}
+                  type="button"
+                  onClick={() =>
+                    onSelectCategory({
+                      kategorija: cat.name,
+                      podkategorija: '',
+                      pod_podkategorija: '',
+                    })
+                  }
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? 'bg-[#F26522] border-[#F26522] text-[#0A0908]'
+                      : isOwn
+                        ? 'bg-[#1B1510] border-[#F26522]/60 text-[#FF8C52] hover:bg-[#F26522] hover:text-[#0A0908]'
+                        : 'bg-[#141210] border-[#262320] text-[#D5CFC9] hover:border-[#F26522]/70 hover:text-white'
+                  }`}
+                >
+                  {isOwn && (
+                    <Star
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isActive
+                          ? 'fill-[#0A0908] text-[#0A0908]'
+                          : 'fill-[#F26522] text-[#F26522]'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{cat.name}</span>
+                  <span
+                    className={`text-xs tabular-nums ${
+                      isActive ? 'text-[#0A0908]/80' : 'text-[#9B958F]'
+                    }`}
+                  >
+                    ({formatCount(cat.count)})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Breadcrumb Bar + Reset Button */}
         <div
@@ -592,7 +672,7 @@ export function StoreCatalog({
                 </p>
                 <button
                   type="button"
-                  onClick={onResetFilters}
+                  onClick={onRetry}
                   className="mt-4 px-5 py-2.5 rounded-md bg-[#F26522] text-[#0A0908] text-xs font-bold uppercase tracking-wider cursor-pointer"
                 >
                   Обиди се повторно

@@ -42,6 +42,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   const [featuredProduct, setFeaturedProduct] = useState<Product | null>(null);
   const [mobileCategoryDrawerOpen, setMobileCategoryDrawerOpen] = useState(false);
@@ -86,7 +87,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
       .catch(() => null);
 
     return () => controller.abort();
-  }, []);
+  }, [retryCount]);
 
   // Debounce search query
   useEffect(() => {
@@ -142,6 +143,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
     debouncedQuery,
     sortBy,
     page,
+    retryCount,
   ]);
 
   const scrollToElement = useCallback((id: string) => {
@@ -171,6 +173,11 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
     setDebouncedQuery('');
     setSortBy('');
     setPage(1);
+    setRetryCount((c) => c + 1);
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    setRetryCount((c) => c + 1);
   }, []);
 
   const handlePageChange = useCallback(
@@ -243,6 +250,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
           }}
           onPageChange={handlePageChange}
           onResetFilters={handleResetFilters}
+          onRetry={handleRetry}
           onOpenProductDetail={(product) => setDetailProduct(product)}
           onQuickOrder={(product) => setQuickOrderState({ product, quantity: 1 })}
         />
