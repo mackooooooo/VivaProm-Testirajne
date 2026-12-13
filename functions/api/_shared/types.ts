@@ -3,6 +3,10 @@ export interface Env {
   IMAGES?: R2Bucket;
   ADMIN_PASSWORD?: string;
   ADMIN_SECRET?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
+  OWNER_EMAIL?: string;
+  SITE_URL?: string;
   VIBER_BOT_TOKEN?: string;
   VIBER_ADMIN_ID?: string;
   TELEGRAM_BOT_TOKEN?: string;
@@ -61,6 +65,7 @@ export interface GroupedProduct {
 export interface OrderItemPayload {
   sifra: string;
   naziv_mk: string;
+  varijanta_vrednost?: string;
   qty: number;
   prodcenad: number;
 }
@@ -68,6 +73,7 @@ export interface OrderItemPayload {
 export interface OrderRow {
   id: number;
   customer_name: string;
+  customer_email: string;
   phone: string;
   address: string;
   note: string;

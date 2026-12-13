@@ -33,6 +33,7 @@ CREATE INDEX IF NOT EXISTS idx_products_aktiven_categories ON products (aktiven,
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   customer_name TEXT NOT NULL,
+  customer_email TEXT NOT NULL DEFAULT '',
   phone TEXT NOT NULL,
   address TEXT NOT NULL,
   note TEXT DEFAULT '',

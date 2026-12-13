@@ -25,6 +25,7 @@ export type PaymentMethod = 'cash-on-delivery' | 'invoice';
 export interface OrderCustomerInput {
   fullName: string;
   phone: string;
+  email: string;
   address: string;
   note?: string;
   deliveryMethod: DeliveryMethod;
@@ -187,8 +188,8 @@ export function generateOrderReference(
 
 export function validateOrderCustomer(
   customer: OrderCustomerInput
-): ValidationErrors<'fullName' | 'phone' | 'address'> {
-  const errors: ValidationErrors<'fullName' | 'phone' | 'address'> = {};
+): ValidationErrors<'fullName' | 'phone' | 'email' | 'address'> {
+  const errors: ValidationErrors<'fullName' | 'phone' | 'email' | 'address'> = {};
 
   if (!customer.fullName.trim() || customer.fullName.trim().length < 2) {
     errors.fullName = 'Внесете ваше име и презиме.';
@@ -197,6 +198,11 @@ export function validateOrderCustomer(
   const phoneDigits = customer.phone.replace(/[^\d]/g, '');
   if (phoneDigits.length < 8) {
     errors.phone = 'Внесете валиден телефонски број (пр. 077 791 000).';
+  }
+
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!customer.email.trim() || !emailPattern.test(customer.email.trim())) {
+    errors.email = 'Внесете валидна е-пошта за потврда на нарачката.';
   }
 
   if (customer.deliveryMethod === 'delivery' && customer.address.trim().length < 3) {

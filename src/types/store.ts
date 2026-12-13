@@ -139,6 +139,7 @@ export interface CategorySelection {
 export interface OrderItem {
   sifra: string;
   naziv_mk: string;
+  varijanta_vrednost?: string;
   qty: number;
   prodcenad: number;
 }
@@ -148,6 +149,7 @@ export type OrderStatus = 'Ново' | 'Во обработка' | 'Испрат
 export interface OrderRecord {
   id: number;
   customer_name: string;
+  customer_email: string;
   phone: string;
   address: string;
   note: string;
@@ -162,6 +164,8 @@ export interface CreateOrderResponse {
   ok: true;
   orderId: number;
   total_mkd: number;
+  emailSent: boolean;
+  telegramSent: boolean;
 }
 
 export type QuoteStatus = 'Ново' | 'Одговорено' | 'Завршено';

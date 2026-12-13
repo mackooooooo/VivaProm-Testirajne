@@ -40,7 +40,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     }
 
     const order = await context.env.DB.prepare(
-      `SELECT id, customer_name, phone, address, note, items_json, total_mkd, status, created_at
+      `SELECT id, customer_name, customer_email, phone, address, note, items_json, total_mkd, status, created_at
        FROM orders WHERE id = ?`
     )
       .bind(id)

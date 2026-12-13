@@ -864,7 +864,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                             {order.created_at}
                           </span>
                         </div>
-                        <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-1 text-xs">
+                        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-1 text-xs">
                           <div>
                             <span className="text-slate-500">Купувач: </span>
                             <span className="font-semibold text-slate-900">
@@ -880,6 +880,17 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                               {order.phone}
                             </a>
                           </div>
+                          {order.customer_email && (
+                            <div>
+                              <span className="text-slate-500">Е-пошта: </span>
+                              <a
+                                href={`mailto:${order.customer_email}`}
+                                className="font-semibold text-[#2563EB] hover:underline break-all"
+                              >
+                                {order.customer_email}
+                              </a>
+                            </div>
+                          )}
                           <div>
                             <span className="text-slate-500">Адреса: </span>
                             <span className="text-slate-800">{order.address}</span>
@@ -950,7 +961,12 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                                 Шифра: {item.sifra}
                               </td>
                               <td className="py-2 px-3 text-slate-900 font-medium">
-                                {item.naziv_mk}
+                                <span>{item.naziv_mk}</span>
+                                {item.varijanta_vrednost && (
+                                  <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10.5px] font-semibold text-[#2563EB]">
+                                    {item.varijanta_vrednost}
+                                  </span>
+                                )}
                               </td>
                               <td className="py-2 px-3 text-right tabular-nums text-slate-700">
                                 {item.qty}

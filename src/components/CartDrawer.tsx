@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
-  MessageCircle,
+  Mail,
   Minus,
   Phone,
   Plus,
@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { BUSINESS_CONFIG } from '../config/business';
 import { useCart } from '../context/CartContext';
-import { buildViberOrderUrl, submitOrder } from '../services/api';
+import { submitOrder } from '../services/api';
 import type { OrderItem } from '../types/store';
 import {
   formatMkdAmount,
@@ -31,11 +31,12 @@ interface SubmittedReceipt {
   orderId: number;
   totalMkd: number;
   customerName: string;
+  customerEmail: string;
   phone: string;
   address: string;
   note: string;
   items: OrderItem[];
-  viberUrl: string;
+  emailSent: boolean;
 }
 
 export function CartDrawer() {
@@ -55,10 +56,11 @@ export function CartDrawer() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash-on-delivery');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<
-    ValidationErrors<'fullName' | 'phone' | 'address'>
+    ValidationErrors<'fullName' | 'phone' | 'email' | 'address'>
   >({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -78,22 +80,11 @@ export function CartDrawer() {
   const effectiveAddress = getEffectiveDeliveryAddress({
     fullName,
     phone,
+    email,
     address,
     note,
     deliveryMethod,
     paymentMethod,
-  });
-
-  const liveViberUrl = buildViberOrderUrl({
-    items,
-    totalMkd: summary.subtotalMkd,
-    customerName: fullName,
-    phone,
-    address:
-      deliveryMethod === 'pickup'
-        ? 'Подигнување од магацин (Јосифово)'
-        : address,
-    note,
   });
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
@@ -104,6 +95,7 @@ export function CartDrawer() {
     const nextErrors = validateOrderCustomer({
       fullName,
       phone,
+      email,
       address,
       note,
       deliveryMethod,
@@ -121,6 +113,7 @@ export function CartDrawer() {
     const orderItems: OrderItem[] = items.map(({ product, quantity }) => ({
       sifra: product.sifra,
       naziv_mk: product.naziv_mk,
+      varijanta_vrednost: product.varijanta_vrednost || '',
       qty: quantity,
       prodcenad: Number(product.prodcenad) || 0,
     }));
@@ -129,34 +122,28 @@ export function CartDrawer() {
     try {
       const response = await submitOrder({
         customer_name: fullName.trim(),
+        customer_email: email.trim(),
         phone: phone.trim(),
         address: effectiveAddress,
         note: combinedNote,
         items: orderItems,
-      });
-
-      const viberUrl = buildViberOrderUrl({
-        items,
-        totalMkd: response.total_mkd,
-        customerName: fullName.trim(),
-        phone: phone.trim(),
-        address: effectiveAddress,
-        note: combinedNote,
       });
 
       setReceipt({
         orderId: response.orderId,
         totalMkd: response.total_mkd,
         customerName: fullName.trim(),
+        customerEmail: email.trim(),
         phone: phone.trim(),
         address: effectiveAddress,
         note: combinedNote,
         items: orderItems,
-        viberUrl,
+        emailSent: Boolean(response.emailSent),
       });
       clearCart();
       setFullName('');
       setPhone('');
+      setEmail('');
       setAddress('');
       setNote('');
       setErrors({});
@@ -246,6 +233,15 @@ export function CartDrawer() {
                   Вашата нарачка е успешно евидентирана во нашиот систем. Нашиот тим ќе
                   ве контактира телефонски во најкраток рок за потврда на испораката.
                 </p>
+                {receipt.emailSent && (
+                  <div
+                    data-testid="order-email-sent-badge"
+                    className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F1811] border border-[#2C5E36] text-[11px] font-semibold text-[#6EE787]"
+                  >
+                    <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Потврда е испратена на {receipt.customerEmail}</span>
+                  </div>
+                )}
               </div>
 
               {/* Order Summary Box */}
@@ -261,6 +257,9 @@ export function CartDrawer() {
                     <span className="text-[#9B958F]">Телефон:</span> {receipt.phone}
                   </div>
                   <div>
+                    <span className="text-[#9B958F]">Е-пошта:</span> {receipt.customerEmail}
+                  </div>
+                  <div>
                     <span className="text-[#9B958F]">Адреса:</span> {receipt.address}
                   </div>
                 </div>
@@ -271,7 +270,14 @@ export function CartDrawer() {
                       className="flex items-start justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="font-semibold text-white">{item.naziv_mk}</div>
+                        <div className="font-semibold text-white">
+                          {item.naziv_mk}
+                          {item.varijanta_vrednost && (
+                            <span className="ml-1.5 text-[11px] font-semibold text-[#F26522]">
+                              ({item.varijanta_vrednost})
+                            </span>
+                          )}
+                        </div>
                         <div className="font-mono text-[11px] text-[#9B958F]">
                           Шифра: {item.sifra} · {item.qty} ×{' '}
                           {formatProductPrice(item.prodcenad)}
@@ -292,14 +298,6 @@ export function CartDrawer() {
                   </span>
                 </div>
               </div>
-
-              <a
-                href={receipt.viberUrl}
-                className="w-full py-3 px-4 rounded-md bg-[#7360F2] hover:bg-[#8271F5] text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
-              >
-                <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                <span>Испрати копија преку Viber</span>
-              </a>
 
               <div className="flex flex-col sm:flex-row gap-2.5">
                 <a
@@ -328,8 +326,8 @@ export function CartDrawer() {
                 Вашата кошничка е празна
               </h3>
               <p className="mt-2 text-sm text-[#9B958F] max-w-xs mx-auto">
-                Додајте артикли од каталогот за брза онлајн нарачка или нарачка преку
-                Viber.
+                Додајте артикли од каталогот за брза онлајн нарачка со инстантна потврда
+                на вашата е-пошта.
               </p>
               <a
                 href="#katalog"
@@ -379,8 +377,15 @@ export function CartDrawer() {
                           <h3 className="font-display text-base font-bold uppercase text-white leading-snug">
                             {product.naziv_mk}
                           </h3>
-                          <div className="text-xs font-mono text-[#F26522] mt-0.5 tabular-nums">
-                            Шифра: {product.sifra}
+                          <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                            <span className="text-xs font-mono text-[#F26522] tabular-nums">
+                              Шифра: {product.sifra}
+                            </span>
+                            {product.varijanta_vrednost && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#1B1815] border border-[#2F2B27] text-[11px] font-semibold text-[#D5CFC9]">
+                                {product.varijanta_vrednost}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-[#9B958F] mt-0.5 tabular-nums">
                             {formatProductPrice(product.prodcenad)} / ком.
@@ -458,24 +463,6 @@ export function CartDrawer() {
                 >
                   {formatMkdAmount(summary.subtotalMkd)}
                 </div>
-              </div>
-
-              {/* Prominent Viber Order Button (Free, zero API fees) */}
-              <a
-                href={liveViberUrl}
-                data-testid="viber-order-btn"
-                className="w-full py-3.5 px-5 rounded-md bg-[#7360F2] hover:bg-[#8271F5] text-white font-display text-sm sm:text-base font-bold uppercase tracking-wider flex items-center justify-center gap-2.5 transition-colors shadow-lg shadow-[#7360F2]/20"
-              >
-                <MessageCircle className="w-5 h-5" aria-hidden="true" />
-                <span>Нарачај преку Viber</span>
-              </a>
-
-              <div className="relative flex items-center py-1">
-                <div className="flex-1 border-t border-[#262320]" />
-                <span className="px-3 text-[11px] font-semibold uppercase tracking-wider text-[#7A746E]">
-                  или испрати онлајн нарачка
-                </span>
-                <div className="flex-1 border-t border-[#262320]" />
               </div>
 
               {/* Checkout Form */}
@@ -593,6 +580,27 @@ export function CartDrawer() {
                       <p className="mt-1 text-xs text-[#F59E8B]">{errors.phone}</p>
                     )}
                   </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="cart-email"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1"
+                  >
+                    Е-пошта (за потврда на нарачка) *
+                  </label>
+                  <input
+                    id="cart-email"
+                    data-testid="cart-email-input"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="пр. vase.ime@gmail.com"
+                    className="w-full px-3.5 py-2.5 rounded-md bg-[#0A0908] border border-[#262320] focus:border-[#F26522] text-sm text-white outline-none"
+                  />
+                  {errors.email && (
+                    <p className="mt-1 text-xs text-[#F59E8B]">{errors.email}</p>
+                  )}
                 </div>
 
                 {deliveryMethod === 'delivery' && (

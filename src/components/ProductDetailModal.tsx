@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
-  MessageCircle,
   Minus,
   Plus,
   ShoppingCart,
@@ -10,7 +9,6 @@ import {
   X,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import { buildViberOrderUrl } from '../services/api';
 import {
   variantToProduct,
   type GroupedProduct,
@@ -65,11 +63,6 @@ export function ProductDetailModal({
   const hasVariants = group.variants.length > 1;
   const safeQty = Math.max(1, quantity);
   const totalMkd = (Number(activeVariant.prodcenad) || 0) * safeQty;
-
-  const viberUrl = buildViberOrderUrl({
-    items: [{ product: activeProduct, quantity: safeQty }],
-    totalMkd,
-  });
 
   const handleQtyInput = (raw: string) => {
     const parsed = parseInt(raw.replace(/[^\d]/g, ''), 10);
@@ -331,14 +324,6 @@ export function ProductDetailModal({
               <span>Брза нарачка веднаш</span>
             </button>
           </div>
-
-          <a
-            href={viberUrl}
-            className="w-full py-3 px-4 rounded-md bg-[#7360F2]/15 hover:bg-[#7360F2] border border-[#7360F2]/60 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
-          >
-            <MessageCircle className="w-4 h-4" aria-hidden="true" />
-            <span>Нарачај преку Viber</span>
-          </a>
         </div>
       </div>
     </div>

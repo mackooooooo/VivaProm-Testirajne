@@ -86,17 +86,20 @@ test('form validators reject invalid required fields and accept valid submission
   const invalidOrder = validateOrderCustomer({
     fullName: '',
     phone: '123',
+    email: 'invalid-email',
     address: '',
     deliveryMethod: 'delivery',
     paymentMethod: 'cash-on-delivery',
   });
   assert.ok(invalidOrder.fullName);
   assert.ok(invalidOrder.phone);
+  assert.ok(invalidOrder.email);
   assert.ok(invalidOrder.address);
 
   const validPickup = validateOrderCustomer({
     fullName: 'Марко Петровски',
     phone: '+389 77 123 456',
+    email: 'marko@example.com',
     address: '',
     deliveryMethod: 'pickup',
     paymentMethod: 'invoice',

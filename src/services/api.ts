@@ -150,6 +150,7 @@ export async function fetchProductByParentSku(
 
 export async function submitOrder(payload: {
   customer_name: string;
+  customer_email: string;
   phone: string;
   address: string;
   note?: string;
