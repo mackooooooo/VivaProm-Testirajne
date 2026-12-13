@@ -123,6 +123,8 @@ export interface AdminStatsResponse {
   activeSkus: number;
   newOrders: number;
   totalOrders: number;
+  newQuotes: number;
+  totalQuotes: number;
   flaggedCount: number;
 }
 
@@ -160,4 +162,28 @@ export interface CreateOrderResponse {
   ok: true;
   orderId: number;
   total_mkd: number;
+}
+
+export type QuoteStatus = 'Ново' | 'Одговорено' | 'Завршено';
+
+export interface QuoteRecord {
+  id: number;
+  reference: string;
+  customer_name: string;
+  phone: string;
+  email: string;
+  delivery_place: string;
+  materials_list: string;
+  has_photo: boolean;
+  photo_url: string;
+  status: QuoteStatus;
+  created_at: string;
+}
+
+export interface CreateQuoteResponse {
+  ok: true;
+  quoteId: number;
+  reference: string;
+  hasPhoto: boolean;
+  photoUrl: string;
 }

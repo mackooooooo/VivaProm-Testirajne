@@ -52,6 +52,12 @@ export function formatQuoteEmailContent(
 
   const subject = `Барање за понуда #${reference} — ${quote.fullName.trim()}`;
 
+  const materialsText = quote.materialsList.trim()
+    ? quote.materialsList.trim()
+    : quote.hasPhoto
+      ? '(Прикачена е фотографија од напишана листа на материјали)'
+      : '';
+
   const body = [
     `БАРАЊЕ ЗА ПОНУДА НА МАТЕРИЈАЛИ — ${BUSINESS_CONFIG.brandName}`,
     `Референца: #${reference}`,
@@ -63,9 +69,10 @@ export function formatQuoteEmailContent(
     quote.deliveryPlace?.trim()
       ? `Место за испорака: ${quote.deliveryPlace.trim()}`
       : null,
+    quote.hasPhoto ? `Фотографија од листа: Прикачена во системот` : null,
     `--------------------------------------------------`,
     `ПОТРЕБНИ МАТЕРИЈАЛИ / ПРОИЗВОДИ:`,
-    quote.materialsList.trim(),
+    materialsText,
     `==================================================`,
     `Испратено преку контакт-формата на ${BUSINESS_CONFIG.legalName}`,
   ]

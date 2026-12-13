@@ -44,3 +44,20 @@ CREATE TABLE IF NOT EXISTS orders (
 
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
+
+CREATE TABLE IF NOT EXISTS quotes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reference TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  email TEXT DEFAULT '',
+  delivery_place TEXT DEFAULT '',
+  materials_list TEXT DEFAULT '',
+  photo_key TEXT DEFAULT '',
+  photo_data TEXT DEFAULT '',
+  status TEXT DEFAULT 'Ново',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_quotes_created_at ON quotes (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_quotes_status ON quotes (status);

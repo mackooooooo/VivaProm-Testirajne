@@ -1,6 +1,6 @@
 export interface Env {
   DB: D1Database;
-  IMAGES: R2Bucket;
+  IMAGES?: R2Bucket;
   ADMIN_PASSWORD?: string;
   ADMIN_SECRET?: string;
   VIBER_BOT_TOKEN?: string;
@@ -77,6 +77,20 @@ export interface OrderRow {
   created_at: string;
 }
 
+export interface QuoteRow {
+  id: number;
+  reference: string;
+  customer_name: string;
+  phone: string;
+  email: string;
+  delivery_place: string;
+  materials_list: string;
+  photo_key: string;
+  photo_data: string;
+  status: string;
+  created_at: string;
+}
+
 export const MAIN_CATEGORY_ORDER = [
   'Наши производи',
   'Железарија',
@@ -87,6 +101,12 @@ export const ALLOWED_ORDER_STATUSES = [
   'Ново',
   'Во обработка',
   'Испратено',
+  'Завршено',
+] as const;
+
+export const ALLOWED_QUOTE_STATUSES = [
+  'Ново',
+  'Одговорено',
   'Завршено',
 ] as const;
 

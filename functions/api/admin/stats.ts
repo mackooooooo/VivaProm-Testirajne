@@ -13,12 +13,17 @@ interface OrderStatsRow {
   newOrders: number;
 }
 
+interface QuoteStatsRow {
+  totalQuotes: number;
+  newQuotes: number;
+}
+
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const authError = await requireAdminAuth(context.request, context.env);
   if (authError) return authError;
 
   try {
-    const [prodStats, orderStats] = await Promise.all([
+    const [prodStats, orderStats, quoteStats] = await Promise.all([
       context.env.DB.prepare(
         `SELECT
            COUNT(DISTINCT parent_sku) AS totalArticles,
@@ -33,6 +38,14 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
            COALESCE(SUM(CASE WHEN status = 'Ново' THEN 1 ELSE 0 END), 0) AS newOrders
          FROM orders`
       ).first<OrderStatsRow>(),
+      context.env.DB.prepare(
+        `SELECT
+           COUNT(*) AS totalQuotes,
+           COALESCE(SUM(CASE WHEN status = 'Ново' THEN 1 ELSE 0 END), 0) AS newQuotes
+         FROM quotes`
+      )
+        .first<QuoteStatsRow>()
+        .catch(() => ({ totalQuotes: 0, newQuotes: 0 })),
     ]);
 
     return jsonResponse(
@@ -44,6 +57,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         flaggedCount: Number(prodStats?.flaggedCount ?? 0),
         totalOrders: Number(orderStats?.totalOrders ?? 0),
         newOrders: Number(orderStats?.newOrders ?? 0),
+        totalQuotes: Number(quoteStats?.totalQuotes ?? 0),
+        newQuotes: Number(quoteStats?.newQuotes ?? 0),
       },
       200,
       { 'Cache-Control': 'no-store' }

@@ -7,8 +7,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   Hammer,
   ImagePlus,
   Layers,
@@ -23,6 +25,7 @@ import {
   ShoppingBag,
   Trash2,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   AdminAuthError,
@@ -30,12 +33,15 @@ import {
   createAdminProduct,
   deleteAdminOrder,
   deleteAdminProduct,
+  deleteAdminQuote,
   fetchAdminOrders,
   fetchAdminProducts,
+  fetchAdminQuotes,
   fetchAdminStats,
   fetchCategories,
   updateAdminOrderStatus,
   updateAdminProduct,
+  updateAdminQuoteStatus,
   uploadAdminProductImage,
 } from '../services/api';
 import type {
@@ -44,6 +50,8 @@ import type {
   OrderRecord,
   OrderStatus,
   Product,
+  QuoteRecord,
+  QuoteStatus,
 } from '../types/store';
 import {
   compressImageToWebp,
@@ -59,6 +67,8 @@ const ORDER_STATUSES: OrderStatus[] = [
   'Испратено',
   'Завршено',
 ];
+
+const QUOTE_STATUSES: QuoteStatus[] = ['Ново', 'Одговорено', 'Завршено'];
 
 type ProductStatusFilter = 'all' | 'active' | 'inactive' | 'flagged';
 
@@ -79,7 +89,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'products' | 'orders'>('products');
+  const [activeTab, setActiveTab] = useState<'products' | 'orders' | 'quotes'>('products');
   const [categories, setCategories] = useState<MainCategoryNode[]>([]);
   const [stats, setStats] = useState<AdminStatsResponse | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
@@ -91,6 +101,20 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
   const [orderFeedback, setOrderFeedback] = useState<{
     type: 'ok' | 'err';
     msg: string;
+  } | null>(null);
+
+  // Quotes (Materials list requests) state
+  const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
+  const [quotesLoading, setQuotesLoading] = useState(false);
+  const [quoteStatusFilter, setQuoteStatusFilter] = useState<string>('');
+  const [quoteFeedback, setQuoteFeedback] = useState<{
+    type: 'ok' | 'err';
+    msg: string;
+  } | null>(null);
+  const [zoomedQuotePhoto, setZoomedQuotePhoto] = useState<{
+    url: string;
+    reference: string;
+    customerName: string;
   } | null>(null);
 
   // Products state
@@ -127,6 +151,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     setToken('');
     setStats(null);
     setOrders([]);
+    setQuotes([]);
     setProducts([]);
     if (reason) setLoginError(reason);
     try {
@@ -155,6 +180,11 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
   const flashOrderFeedback = (msg: string, type: 'ok' | 'err' = 'ok') => {
     setOrderFeedback({ type, msg });
     window.setTimeout(() => setOrderFeedback(null), 4000);
+  };
+
+  const flashQuoteFeedback = (msg: string, type: 'ok' | 'err' = 'ok') => {
+    setQuoteFeedback({ type, msg });
+    window.setTimeout(() => setQuoteFeedback(null), 4000);
   };
 
   // Load categories tree for cascading dropdowns
@@ -199,6 +229,20 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       setOrdersLoading(false);
     }
   }, [token, orderStatusFilter, handleApiError]);
+
+  const loadQuotes = useCallback(async () => {
+    if (!token) return;
+    setQuotesLoading(true);
+    try {
+      const data = await fetchAdminQuotes(token, quoteStatusFilter || undefined);
+      setQuotes(data.quotes);
+    } catch (err) {
+      const msg = handleApiError(err, 'Грешка при вчитување на барањата за понуда.');
+      if (!(err instanceof AdminAuthError)) flashQuoteFeedback(msg, 'err');
+    } finally {
+      setQuotesLoading(false);
+    }
+  }, [token, quoteStatusFilter, handleApiError]);
 
   const loadProducts = useCallback(async () => {
     if (!token) return;
@@ -249,10 +293,12 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     if (!token) return;
     if (activeTab === 'orders') {
       loadOrders();
+    } else if (activeTab === 'quotes') {
+      loadQuotes();
     } else {
       loadProducts();
     }
-  }, [token, activeTab, loadOrders, loadProducts]);
+  }, [token, activeTab, loadOrders, loadQuotes, loadProducts]);
 
   // Cascading dropdown options for filter bar
   const selectedMainCatNode = useMemo(
@@ -311,6 +357,32 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     } catch (err) {
       const msg = handleApiError(err, 'Грешка при бришење на нарачка.');
       flashOrderFeedback(msg, 'err');
+    }
+  };
+
+  const handleQuoteStatusChange = async (quoteId: number, status: QuoteStatus) => {
+    try {
+      await updateAdminQuoteStatus(token, quoteId, status);
+      setQuotes((prev) =>
+        prev.map((q) => (q.id === quoteId ? { ...q, status } : q))
+      );
+      flashQuoteFeedback(`Барањето #${quoteId} е ажурирано во „${status}“.`);
+      loadStats();
+    } catch (err) {
+      const msg = handleApiError(err, 'Грешка при промена на статус.');
+      if (!(err instanceof AdminAuthError)) flashQuoteFeedback(msg, 'err');
+    }
+  };
+
+  const handleDeleteQuote = async (quoteId: number) => {
+    try {
+      await deleteAdminQuote(token, quoteId);
+      setQuotes((prev) => prev.filter((q) => q.id !== quoteId));
+      flashQuoteFeedback(`Барањето #${quoteId} е избришано.`);
+      loadStats();
+    } catch (err) {
+      const msg = handleApiError(err, 'Грешка при бришење на барањето.');
+      if (!(err instanceof AdminAuthError)) flashQuoteFeedback(msg, 'err');
     }
   };
 
@@ -597,6 +669,25 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
               {stats && stats.newOrders > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#1B365D] text-[11px] font-bold tabular-nums">
                   {stats.newOrders}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="admin-tab-quotes"
+              onClick={() => setActiveTab('quotes')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                activeTab === 'quotes'
+                  ? 'bg-[#2563EB] text-white shadow-sm'
+                  : 'text-blue-100 hover:bg-white/10'
+              }`}
+            >
+              <FileText className="w-4 h-4" aria-hidden="true" />
+              <span>Понуди / Листи</span>
+              {stats && stats.newQuotes > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#1B365D] text-[11px] font-bold tabular-nums">
+                  {stats.newQuotes}
                 </span>
               )}
             </button>
@@ -887,6 +978,223 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                           </tr>
                         </tfoot>
                       </table>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : activeTab === 'quotes' ? (
+          /* ================= QUOTES / MATERIALS LISTS TAB ================= */
+          <div className="space-y-4">
+            <div className="rounded-xl bg-white border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                {['', ...QUOTE_STATUSES].map((st) => (
+                  <button
+                    key={st || 'all'}
+                    type="button"
+                    onClick={() => setQuoteStatusFilter(st)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                      quoteStatusFilter === st
+                        ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-[#2563EB]'
+                    }`}
+                  >
+                    {st || 'Сите понуди'}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  loadQuotes();
+                  loadStats();
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-[#2563EB] ${quotesLoading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Освежи</span>
+              </button>
+            </div>
+
+            {quoteFeedback && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs font-semibold ${
+                  quoteFeedback.type === 'err'
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                }`}
+              >
+                {quoteFeedback.msg}
+              </div>
+            )}
+
+            {quotesLoading ? (
+              <div className="py-16 flex items-center justify-center text-slate-500">
+                <Loader2 className="w-5 h-5 animate-spin mr-2 text-[#2563EB]" />
+                <span>Се вчитуваат барањата за понуда...</span>
+              </div>
+            ) : quotes.length === 0 ? (
+              <div className="rounded-xl bg-white border border-slate-200 p-12 text-center shadow-xs">
+                <FileText className="w-8 h-8 text-slate-400 mx-auto mb-3" />
+                <p className="font-display text-xl uppercase text-[#1B365D]">
+                  Нема барања за понуда
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Испратените листи на материјали и прикачените фотографии ќе се појават овде.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {quotes.map((quote) => (
+                  <div
+                    key={quote.id}
+                    data-testid={`admin-quote-${quote.id}`}
+                    className="rounded-xl bg-white border border-slate-200 p-5 space-y-4 shadow-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span className="font-display text-xl font-bold text-[#1B365D] tabular-nums">
+                            #{quote.reference}
+                          </span>
+                          {quote.has_photo && (
+                            <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-semibold text-[#2563EB]">
+                              Со фотографија
+                            </span>
+                          )}
+                          <span className="text-xs text-slate-500 tabular-nums">
+                            {quote.created_at}
+                          </span>
+                        </div>
+                        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-1 text-xs">
+                          <div>
+                            <span className="text-slate-500">Клиент: </span>
+                            <span className="font-semibold text-slate-900">
+                              {quote.customer_name}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500">Телефон: </span>
+                            <a
+                              href={`tel:${quote.phone}`}
+                              className="font-semibold text-[#2563EB] hover:underline"
+                            >
+                              {quote.phone}
+                            </a>
+                          </div>
+                          {quote.delivery_place && (
+                            <div>
+                              <span className="text-slate-500">Место: </span>
+                              <span className="text-slate-800">{quote.delivery_place}</span>
+                            </div>
+                          )}
+                          {quote.email && (
+                            <div>
+                              <span className="text-slate-500">Е-пошта: </span>
+                              <span className="text-slate-800">{quote.email}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <label
+                          htmlFor={`quote-status-${quote.id}`}
+                          className="sr-only"
+                        >
+                          Статус за понуда #{quote.reference}
+                        </label>
+                        <select
+                          id={`quote-status-${quote.id}`}
+                          data-testid={`quote-status-select-${quote.id}`}
+                          value={quote.status}
+                          onChange={(e) =>
+                            handleQuoteStatusChange(
+                              quote.id,
+                              e.target.value as QuoteStatus
+                            )
+                          }
+                          className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] text-xs font-bold text-[#1B365D] outline-none cursor-pointer"
+                        >
+                          {QUOTE_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          data-testid={`delete-quote-${quote.id}`}
+                          onClick={() => handleDeleteQuote(quote.id)}
+                          title="Избриши барање"
+                          aria-label={`Избриши барање #${quote.reference}`}
+                          className="p-2 rounded-lg bg-red-50 border border-red-200 hover:bg-red-100 text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-2 border-t border-slate-100">
+                      {quote.has_photo && quote.photo_url && (
+                        <div className="md:col-span-5">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                            Прикачена фотографија од листа
+                          </div>
+                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2 space-y-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setZoomedQuotePhoto({
+                                  url: quote.photo_url,
+                                  reference: quote.reference,
+                                  customerName: quote.customer_name,
+                                })
+                              }
+                              className="group relative block w-full overflow-hidden rounded-md border border-slate-200 bg-white cursor-pointer"
+                            >
+                              <img
+                                src={quote.photo_url}
+                                alt={`Листа на материјали #${quote.reference}`}
+                                data-testid={`admin-quote-photo-${quote.id}`}
+                                className="w-full max-h-64 object-contain bg-slate-100"
+                              />
+                              <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#1B365D]/90 text-white text-[11px] font-semibold shadow-sm">
+                                <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Зголеми</span>
+                              </span>
+                            </button>
+                            <a
+                              href={quote.photo_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline"
+                            >
+                              <span>Отвори во нов таб</span>
+                              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                            </a>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className={quote.has_photo ? 'md:col-span-7' : 'md:col-span-12'}>
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                          Опис / Листа на материјали
+                        </div>
+                        <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
+                          {quote.materials_list || (
+                            <span className="text-slate-400 italic">
+                              (Клиентот прикачил фотографија од напишана листа без дополнителен текст.)
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -1317,6 +1625,59 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
           </div>
         )}
       </main>
+
+      {/* Zoomed Quote Photo Modal */}
+      {zoomedQuotePhoto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Фотографија од листа #${zoomedQuotePhoto.reference}`}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setZoomedQuotePhoto(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-[#1B365D] text-white flex items-center justify-between gap-4">
+              <div>
+                <div className="font-display text-lg font-bold">
+                  Листа на материјали · #{zoomedQuotePhoto.reference}
+                </div>
+                <div className="text-xs text-blue-200">
+                  Клиент: {zoomedQuotePhoto.customerName}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={zoomedQuotePhoto.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold text-white"
+                >
+                  <span>Отвори оригинал</span>
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setZoomedQuotePhoto(null)}
+                  aria-label="Затвори преглед"
+                  className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto bg-slate-100 p-4 flex items-center justify-center">
+              <img
+                src={zoomedQuotePhoto.url}
+                alt={`Листа на материјали #${zoomedQuotePhoto.reference}`}
+                className="max-w-full max-h-[75vh] object-contain rounded-lg shadow-sm"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* New Product Modal */}
       {newModalOpen && (

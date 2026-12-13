@@ -37,6 +37,7 @@ export interface QuoteFormInput {
   email?: string;
   deliveryPlace?: string;
   materialsList: string;
+  hasPhoto?: boolean;
 }
 
 export type ValidationErrors<T extends string> = Partial<Record<T, string>>;
@@ -226,8 +227,12 @@ export function validateQuoteForm(
     }
   }
 
-  if (!quote.materialsList.trim() || quote.materialsList.trim().length < 5) {
-    errors.materialsList = 'Опишете ги потребните материјали или производи.';
+  if (
+    !quote.hasPhoto &&
+    (!quote.materialsList.trim() || quote.materialsList.trim().length < 5)
+  ) {
+    errors.materialsList =
+      'Опишете ги потребните материјали или прикачете фотографија од напишана листа.';
   }
 
   return errors;

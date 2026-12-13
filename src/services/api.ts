@@ -4,12 +4,15 @@ import type {
   AdminStatsResponse,
   CategoriesResponse,
   CreateOrderResponse,
+  CreateQuoteResponse,
   GroupedProduct,
   OrderItem,
   OrderRecord,
   OrderStatus,
   Product,
   ProductsResponse,
+  QuoteRecord,
+  QuoteStatus,
   SortOption,
 } from '../types/store';
 
@@ -158,6 +161,34 @@ export async function submitOrder(payload: {
     body: JSON.stringify(payload),
   });
   return parseJsonOrThrow<CreateOrderResponse>(res);
+}
+
+export async function submitQuote(payload: {
+  customer_name: string;
+  phone: string;
+  email?: string;
+  delivery_place?: string;
+  materials_list: string;
+  photo?: Blob | File | null;
+  photoFileName?: string;
+}): Promise<CreateQuoteResponse> {
+  const form = new FormData();
+  form.append('customer_name', payload.customer_name.trim());
+  form.append('phone', payload.phone.trim());
+  if (payload.email?.trim()) form.append('email', payload.email.trim());
+  if (payload.delivery_place?.trim()) {
+    form.append('delivery_place', payload.delivery_place.trim());
+  }
+  form.append('materials_list', payload.materials_list.trim());
+  if (payload.photo) {
+    form.append('photo', payload.photo, payload.photoFileName || 'lista-materijali.webp');
+  }
+
+  const res = await fetch('/api/quotes', {
+    method: 'POST',
+    body: form,
+  });
+  return parseJsonOrThrow<CreateQuoteResponse>(res);
 }
 
 // --- Admin API Helpers ---
@@ -332,4 +363,42 @@ export async function uploadAdminProductImage(
     body: form,
   });
   return parseJsonOrThrow<{ ok: true; key: string; url: string }>(res, true);
+}
+
+export async function fetchAdminQuotes(
+  token: string,
+  status?: string
+): Promise<{ ok: true; quotes: QuoteRecord[] }> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  const res = await fetch(`/api/admin/quotes${qs}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseJsonOrThrow<{ ok: true; quotes: QuoteRecord[] }>(res, true);
+}
+
+export async function updateAdminQuoteStatus(
+  token: string,
+  quoteId: number,
+  status: QuoteStatus
+): Promise<{ ok: true; quote: QuoteRecord }> {
+  const res = await fetch(`/api/admin/quotes/${quoteId}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ status }),
+  });
+  return parseJsonOrThrow<{ ok: true; quote: QuoteRecord }>(res, true);
+}
+
+export async function deleteAdminQuote(
+  token: string,
+  quoteId: number
+): Promise<{ ok: true; deletedId: number }> {
+  const res = await fetch(`/api/admin/quotes/${quoteId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseJsonOrThrow<{ ok: true; deletedId: number }>(res, true);
 }

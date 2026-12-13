@@ -89,3 +89,71 @@ export async function dispatchOrderNotifications(
     await Promise.allSettled(tasks);
   }
 }
+
+export async function dispatchQuoteNotifications(
+  env: Env,
+  params: {
+    reference: string;
+    customer_name: string;
+    phone: string;
+    email: string;
+    delivery_place: string;
+    materials_list: string;
+    hasPhoto: boolean;
+  }
+): Promise<void> {
+  const lines = [
+    `НОВО БАРАЊЕ ЗА ПОНУДА #${params.reference} — ВИВА ПРОМ`,
+    `--------------------------------`,
+    `Име: ${params.customer_name}`,
+    `Телефон: ${params.phone}`,
+  ];
+  if (params.email) lines.push(`Е-пошта: ${params.email}`);
+  if (params.delivery_place) lines.push(`Место за испорака: ${params.delivery_place}`);
+  lines.push(`Фотографија од листа: ${params.hasPhoto ? 'ДА (достапна во /admin)' : 'НЕ'}`);
+  if (params.materials_list) {
+    lines.push(`--------------------------------`);
+    lines.push(`Материјали:\n${params.materials_list}`);
+  }
+  const text = lines.join('\n');
+
+  const tasks: Promise<unknown>[] = [];
+
+  if (env.VIBER_BOT_TOKEN && env.VIBER_ADMIN_ID) {
+    tasks.push(
+      fetch('https://chatapi.viber.com/pa/send_message', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Viber-Auth-Token': env.VIBER_BOT_TOKEN,
+        },
+        body: JSON.stringify({
+          receiver: env.VIBER_ADMIN_ID,
+          type: 'text',
+          sender: { name: 'ВИВА ПРОМ' },
+          text,
+        }),
+      }).catch(() => null)
+    );
+  }
+
+  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
+    tasks.push(
+      fetch(
+        `https://api.telegram.org/bot${encodeURIComponent(env.TELEGRAM_BOT_TOKEN)}/sendMessage`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: env.TELEGRAM_CHAT_ID,
+            text,
+          }),
+        }
+      ).catch(() => null)
+    );
+  }
+
+  if (tasks.length > 0) {
+    await Promise.allSettled(tasks);
+  }
+}

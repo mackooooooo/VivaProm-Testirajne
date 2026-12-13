@@ -111,6 +111,14 @@ test('form validators reject invalid required fields and accept valid submission
   assert.ok(invalidQuote.fullName);
   assert.ok(invalidQuote.phone);
   assert.ok(invalidQuote.materialsList);
+
+  const validPhotoOnlyQuote = validateQuoteForm({
+    fullName: 'Горан Стојанов',
+    phone: '077 791 000',
+    materialsList: '',
+    hasPhoto: true,
+  });
+  assert.equal(Object.keys(validPhotoOnlyQuote).length, 0);
 });
 
 test('quote email formatting produces structured Cyrillic output and valid URLs', () => {
