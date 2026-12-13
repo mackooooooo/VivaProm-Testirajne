@@ -1,5 +1,5 @@
-import { requireAdminAuth } from '../_shared/auth';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
+import { requireAdminAuth } from './_auth';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -8,6 +8,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   if (authError) return authError;
 
   try {
+    if (!context.env.IMAGES) {
+      return errorResponse(
+        'R2 складиштето (IMAGES) не е поврзано во Cloudflare Pages.',
+        503
+      );
+    }
+
     const contentType = context.request.headers.get('Content-Type') || '';
     const url = new URL(context.request.url);
     let slikaKod = '';
@@ -31,7 +38,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       imageBuffer = await context.request.arrayBuffer();
     }
 
-    if (!slikaKod || !/^[a-zA-Z0-9._-]+$/.test(slikaKod) || slikaKod.includes('..')) {
+    if (!slikaKod || !/^[A-Za-z0-9_.-]+$/.test(slikaKod) || slikaKod.includes('..')) {
       return errorResponse('Невалиден slika_kod за прикачување на слика.', 400);
     }
 
@@ -47,13 +54,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     await context.env.IMAGES.put(key, imageBuffer, {
       httpMetadata: {
         contentType: 'image/webp',
-        cacheControl: 'public, max-age=31536000',
+        cacheControl: 'public, max-age=3600, must-revalidate',
       },
     });
 
     const basePublic = (
-      context.env.R2_PUBLIC_URL ||
       context.env.VITE_R2_PUBLIC_URL ||
+      context.env.R2_PUBLIC_URL ||
       ''
     ).replace(/\/+$/, '');
     const publicUrl = basePublic ? `${basePublic}/${key}` : `/api/images/${key}`;

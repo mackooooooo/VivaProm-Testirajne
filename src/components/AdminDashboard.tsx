@@ -2,12 +2,16 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
   Edit3,
+  Eye,
+  EyeOff,
   Hammer,
   ImagePlus,
+  Layers,
   Loader2,
   Lock,
   LogOut,
@@ -21,17 +25,21 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AdminAuthError,
   adminLogin,
   createAdminProduct,
   deleteAdminOrder,
+  deleteAdminProduct,
   fetchAdminOrders,
   fetchAdminProducts,
+  fetchAdminStats,
   fetchCategories,
   updateAdminOrderStatus,
   updateAdminProduct,
   uploadAdminProductImage,
 } from '../services/api';
 import type {
+  AdminStatsResponse,
   MainCategoryNode,
   OrderRecord,
   OrderStatus,
@@ -44,13 +52,15 @@ import {
 } from '../utils/storeLogic';
 import { ProductImage } from './ProductImage';
 
-const ADMIN_TOKEN_KEY = 'vivaprom_admin_token_v1';
+const ADMIN_TOKEN_KEY = 'vivaprom_admin_token_v2';
 const ORDER_STATUSES: OrderStatus[] = [
   'Ново',
   'Во обработка',
   'Испратено',
   'Завршено',
 ];
+
+type ProductStatusFilter = 'all' | 'active' | 'inactive' | 'flagged';
 
 interface AdminDashboardProps {
   onNavigateStore: () => void;
@@ -65,17 +75,23 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     }
   });
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'orders' | 'products'>('orders');
+  const [activeTab, setActiveTab] = useState<'products' | 'orders'>('products');
   const [categories, setCategories] = useState<MainCategoryNode[]>([]);
+  const [stats, setStats] = useState<AdminStatsResponse | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
 
   // Orders state
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('');
-  const [orderFeedback, setOrderFeedback] = useState<string | null>(null);
+  const [orderFeedback, setOrderFeedback] = useState<{
+    type: 'ok' | 'err';
+    msg: string;
+  } | null>(null);
 
   // Products state
   const [products, setProducts] = useState<Product[]>([]);
@@ -86,8 +102,9 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [catFilter, setCatFilter] = useState('');
-  const [flaggedOnly, setFlaggedOnly] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [podFilter, setPodFilter] = useState('');
+  const [podPodFilter, setPodPodFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>('all');
 
   // Inline price editing & upload feedback
   const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>({});
@@ -95,14 +112,23 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
   const [savedPriceId, setSavedPriceId] = useState<number | null>(null);
   const [uploadingId, setUploadingId] = useState<number | null>(null);
   const [imageCacheBust, setImageCacheBust] = useState<Record<string, number>>({});
-  const [productToast, setProductToast] = useState<string | null>(null);
+  const [productToast, setProductToast] = useState<{
+    type: 'ok' | 'err';
+    msg: string;
+  } | null>(null);
 
-  // Add / Edit Product Modal
+  // Modals
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
 
-  const handleLogout = useCallback(() => {
+  const handleLogout = useCallback((reason?: string) => {
     setToken('');
+    setStats(null);
+    setOrders([]);
+    setProducts([]);
+    if (reason) setLoginError(reason);
     try {
       window.localStorage.removeItem(ADMIN_TOKEN_KEY);
     } catch {
@@ -110,17 +136,28 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     }
   }, []);
 
-  const flashProductToast = (msg: string) => {
-    setProductToast(msg);
-    window.setTimeout(() => setProductToast(null), 3500);
+  const handleApiError = useCallback(
+    (err: unknown, fallbackMsg: string): string => {
+      if (err instanceof AdminAuthError) {
+        handleLogout('Вашата сесија истече. Најавете се повторно.');
+        return err.message;
+      }
+      return err instanceof Error ? err.message : fallbackMsg;
+    },
+    [handleLogout]
+  );
+
+  const flashProductToast = (msg: string, type: 'ok' | 'err' = 'ok') => {
+    setProductToast({ type, msg });
+    window.setTimeout(() => setProductToast(null), 4000);
   };
 
-  const flashOrderFeedback = (msg: string) => {
-    setOrderFeedback(msg);
-    window.setTimeout(() => setOrderFeedback(null), 3500);
+  const flashOrderFeedback = (msg: string, type: 'ok' | 'err' = 'ok') => {
+    setOrderFeedback({ type, msg });
+    window.setTimeout(() => setOrderFeedback(null), 4000);
   };
 
-  // Load categories for dropdowns
+  // Load categories tree for cascading dropdowns
   useEffect(() => {
     fetchCategories()
       .then((data) => setCategories(data.categories))
@@ -136,6 +173,19 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     return () => window.clearTimeout(t);
   }, [searchInput]);
 
+  const loadStats = useCallback(async () => {
+    if (!token) return;
+    setStatsLoading(true);
+    try {
+      const data = await fetchAdminStats(token);
+      setStats(data);
+    } catch (err) {
+      handleApiError(err, 'Грешка при вчитување на статистиката.');
+    } finally {
+      setStatsLoading(false);
+    }
+  }, [token, handleApiError]);
+
   const loadOrders = useCallback(async () => {
     if (!token) return;
     setOrdersLoading(true);
@@ -143,14 +193,12 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       const data = await fetchAdminOrders(token, orderStatusFilter || undefined);
       setOrders(data.orders);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('сесија') || msg.includes('најава') || msg.includes('401')) {
-        handleLogout();
-      }
+      const msg = handleApiError(err, 'Грешка при вчитување на нарачките.');
+      if (!(err instanceof AdminAuthError)) flashOrderFeedback(msg, 'err');
     } finally {
       setOrdersLoading(false);
     }
-  }, [token, orderStatusFilter, handleLogout]);
+  }, [token, orderStatusFilter, handleApiError]);
 
   const loadProducts = useCallback(async () => {
     if (!token) return;
@@ -159,10 +207,11 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       const data = await fetchAdminProducts(token, {
         q: debouncedSearch,
         kategorija: catFilter,
-        flagged: flaggedOnly,
+        podkategorija: podFilter,
+        pod_podkategorija: podPodFilter,
         status: statusFilter,
         page: productsPage,
-        limit: 25,
+        limit: 30,
       });
       setProducts(data.items);
       setProductsTotal(data.total);
@@ -173,10 +222,8 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       }
       setPriceDrafts(drafts);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('сесија') || msg.includes('најава') || msg.includes('401')) {
-        handleLogout();
-      }
+      const msg = handleApiError(err, 'Грешка при вчитување на артиклите.');
+      if (!(err instanceof AdminAuthError)) flashProductToast(msg, 'err');
     } finally {
       setProductsLoading(false);
     }
@@ -184,12 +231,20 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     token,
     debouncedSearch,
     catFilter,
-    flaggedOnly,
+    podFilter,
+    podPodFilter,
     statusFilter,
     productsPage,
-    handleLogout,
+    handleApiError,
   ]);
 
+  // Fetch stats whenever authenticated
+  useEffect(() => {
+    if (!token) return;
+    loadStats();
+  }, [token, loadStats]);
+
+  // Fetch active tab data
   useEffect(() => {
     if (!token) return;
     if (activeTab === 'orders') {
@@ -198,6 +253,16 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       loadProducts();
     }
   }, [token, activeTab, loadOrders, loadProducts]);
+
+  // Cascading dropdown options for filter bar
+  const selectedMainCatNode = useMemo(
+    () => categories.find((c) => c.name === catFilter) ?? null,
+    [categories, catFilter]
+  );
+  const selectedPodCatNode = useMemo(
+    () => selectedMainCatNode?.children.find((s) => s.name === podFilter) ?? null,
+    [selectedMainCatNode, podFilter]
+  );
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -213,7 +278,11 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       }
       setPassword('');
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'Неуспешна најава.');
+      setLoginError(
+        err instanceof Error
+          ? err.message
+          : 'Погрешна лозинка. Обидете се повторно.'
+      );
     } finally {
       setLoggingIn(false);
     }
@@ -225,11 +294,11 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       setOrders((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, status } : o))
       );
-      flashOrderFeedback(`Нарачка #${orderId} ажурирана во „${status}“.`);
+      flashOrderFeedback(`Нарачка #${orderId} е ажурирана во „${status}“.`);
+      loadStats();
     } catch (err) {
-      flashOrderFeedback(
-        err instanceof Error ? err.message : 'Грешка при промена на статус.'
-      );
+      const msg = handleApiError(err, 'Грешка при промена на статус.');
+      flashOrderFeedback(msg, 'err');
     }
   };
 
@@ -238,10 +307,10 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       await deleteAdminOrder(token, orderId);
       setOrders((prev) => prev.filter((o) => o.id !== orderId));
       flashOrderFeedback(`Нарачка #${orderId} е избришана.`);
+      loadStats();
     } catch (err) {
-      flashOrderFeedback(
-        err instanceof Error ? err.message : 'Грешка при бришење на нарачка.'
-      );
+      const msg = handleApiError(err, 'Грешка при бришење на нарачка.');
+      flashOrderFeedback(msg, 'err');
     }
   };
 
@@ -249,7 +318,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     const raw = priceDrafts[product.id] ?? String(product.prodcenad);
     const parsed = Number(raw);
     if (!Number.isFinite(parsed) || parsed < 0) {
-      flashProductToast('Внесете валидна цена (ненегативен број).');
+      flashProductToast('Внесете валидна цена (ненегативен број).', 'err');
       return;
     }
 
@@ -267,9 +336,8 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
         setSavedPriceId((curr) => (curr === product.id ? null : curr));
       }, 2200);
     } catch (err) {
-      flashProductToast(
-        err instanceof Error ? err.message : 'Грешка при зачувување на цената.'
-      );
+      const msg = handleApiError(err, 'Грешка при зачувување на цената.');
+      flashProductToast(msg, 'err');
     } finally {
       setSavingPriceId(null);
     }
@@ -285,12 +353,12 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
         prev.map((p) => (p.id === product.id ? res.product : p))
       );
       flashProductToast(
-        `Артикл ${product.sifra} е ${nextAktiven === 1 ? 'активиран' : 'деактивиран'}.`
+        `Артиклот ${product.sifra} е ${nextAktiven === 1 ? 'активиран' : 'деактивиран'}.`
       );
+      loadStats();
     } catch (err) {
-      flashProductToast(
-        err instanceof Error ? err.message : 'Грешка при промена на статус.'
-      );
+      const msg = handleApiError(err, 'Грешка при промена на статус.');
+      flashProductToast(msg, 'err');
     }
   };
 
@@ -299,114 +367,178 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     setUploadingId(product.id);
     try {
       const webpBlob = await compressImageToWebp(file, 800, 0.82);
-      await uploadAdminProductImage(token, product.slika_kod, webpBlob);
+      const uploaded = await uploadAdminProductImage(
+        token,
+        product.slika_kod,
+        webpBlob
+      );
       setImageCacheBust((prev) => ({
         ...prev,
         [product.slika_kod]: Date.now(),
       }));
       flashProductToast(
-        `Сликата за Шифра ${product.sifra} (${product.slika_kod}.webp) е прикачена!`
+        `Сликата ${uploaded.key} е успешно прикачена!`
       );
     } catch (err) {
-      flashProductToast(
-        err instanceof Error ? err.message : 'Грешка при прикачување на сликата.'
-      );
+      const msg = handleApiError(err, 'Грешка при прикачување на сликата.');
+      flashProductToast(msg, 'err');
     } finally {
       setUploadingId(null);
     }
   };
 
-  // --- Login Gate ---
+  const handleConfirmDeleteProduct = async () => {
+    if (!deletingProduct) return;
+    setDeletingBusy(true);
+    try {
+      const res = await deleteAdminProduct(token, deletingProduct.id);
+      setProducts((prev) => prev.filter((p) => p.id !== deletingProduct.id));
+      setProductsTotal((t) => Math.max(0, t - 1));
+      flashProductToast(
+        `Артиклот ${deletingProduct.sifra} (${res.deletedSlikaKod}) е избришан.`
+      );
+      setDeletingProduct(null);
+      loadStats();
+    } catch (err) {
+      const msg = handleApiError(err, 'Грешка при бришење на артиклот.');
+      flashProductToast(msg, 'err');
+    } finally {
+      setDeletingBusy(false);
+    }
+  };
+
+  // =========================================================================
+  // 1. BRANDED MACEDONIAN CYRILLIC LOGIN SCREEN (Deep Navy #1B365D + Blue #2563EB + Crisp White Card)
+  // =========================================================================
   if (!token) {
     return (
-      <div className="min-h-screen bg-[#0A0908] text-[#F5F3F0] flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-[#141210] border border-[#262320] p-7 sm:p-8 shadow-2xl">
-          <div className="flex items-center gap-3 mb-6">
-            <span className="w-10 h-10 rounded-lg bg-[#F26522] flex items-center justify-center shrink-0">
-              <Hammer className="w-5 h-5 text-[#0A0908] stroke-[2.4]" aria-hidden="true" />
+      <div
+        data-testid="admin-login-screen"
+        className="min-h-screen bg-gradient-to-br from-[#1B365D] via-[#142947] to-[#0E1E36] text-slate-900 flex flex-col items-center justify-center p-4"
+      >
+        <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl shadow-black/40 border border-white/15 overflow-hidden">
+          {/* Card Navy Header Band */}
+          <div className="bg-[#1B365D] px-7 py-6 text-white flex items-center gap-3.5">
+            <span className="w-11 h-11 rounded-xl bg-[#2563EB] flex items-center justify-center shrink-0 shadow-lg shadow-blue-900/40">
+              <Hammer className="w-5 h-5 text-white stroke-[2.3]" aria-hidden="true" />
             </span>
             <div>
-              <h1 className="font-display text-2xl font-bold uppercase tracking-wide text-white leading-none">
-                ВИВА ПРОМ АДМИН
+              <h1 className="font-display text-2xl font-bold uppercase tracking-wide leading-none">
+                ВИВА ПРОМ
               </h1>
-              <p className="text-xs text-[#9B958F] mt-1">
-                Нарачки, артикли, цени и слики
+              <p className="text-xs text-blue-200 mt-1">
+                Администраторски панел · Каталог и Нарачки
               </p>
             </div>
           </div>
 
-          <form onSubmit={handleLoginSubmit} className="space-y-4">
-            <div>
-              <label
-                htmlFor="admin-password"
-                className="block text-xs font-semibold uppercase tracking-wider text-[#9B958F] mb-1.5"
+          <div className="p-7 sm:p-8">
+            <h2 className="text-lg font-bold text-[#1B365D]">
+              Најава за администратор
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Внесете ја вашата администраторска лозинка за пристап до системот.
+            </p>
+
+            <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
+              <div>
+                <label
+                  htmlFor="admin-password"
+                  className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5"
+                >
+                  Лозинка
+                </label>
+                <div className="relative">
+                  <Lock
+                    className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="admin-password"
+                    data-testid="admin-password-input"
+                    type={showPassword ? 'text' : 'password'}
+                    autoFocus
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Внесете лозинка..."
+                    className="w-full pl-10 pr-11 py-3 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all"
+                  />
+                  <button
+                    type="button"
+                    data-testid="toggle-password-visibility"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Сокриј лозинка' : 'Прикажи лозинка'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#1B365D] cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {loginError && (
+                <div
+                  role="alert"
+                  data-testid="admin-login-error"
+                  className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700 flex items-center gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                data-testid="admin-login-btn"
+                disabled={loggingIn || !password}
+                className="w-full py-3 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-white font-semibold text-sm tracking-wide shadow-md shadow-blue-600/25 transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
-                Администраторска лозинка
-              </label>
-              <div className="relative">
-                <Lock
-                  className="w-4 h-4 text-[#9B958F] absolute left-3.5 top-1/2 -translate-y-1/2"
-                  aria-hidden="true"
-                />
-                <input
-                  id="admin-password"
-                  data-testid="admin-password-input"
-                  type="password"
-                  autoFocus
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Внесете лозинка..."
-                  className="w-full pl-10 pr-4 py-3 rounded-md bg-[#0A0908] border border-[#262320] focus:border-[#F26522] text-sm text-white outline-none"
-                />
-              </div>
+                {loggingIn && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{loggingIn ? 'Се проверува...' : 'Најави се'}</span>
+              </button>
+            </form>
+
+            <div className="mt-6 pt-5 border-t border-slate-200 text-center">
+              <button
+                type="button"
+                onClick={onNavigateStore}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#2563EB] cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Назад кон продавницата</span>
+              </button>
             </div>
-
-            {loginError && (
-              <div className="p-3 rounded-md bg-[#241614] border border-[#522D28] text-xs text-[#F59E8B]">
-                {loginError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              data-testid="admin-login-btn"
-              disabled={loggingIn || !password}
-              className="w-full py-3 rounded-md bg-[#F26522] hover:bg-[#FF7A38] disabled:opacity-50 text-[#0A0908] font-display text-base font-bold uppercase tracking-wider cursor-pointer transition-colors"
-            >
-              {loggingIn ? 'Најавување...' : 'Најави се'}
-            </button>
-          </form>
-
-          <div className="mt-6 pt-5 border-t border-[#262320] text-center">
-            <button
-              type="button"
-              onClick={onNavigateStore}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9B958F] hover:text-[#F26522] cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Назад кон продавницата</span>
-            </button>
           </div>
         </div>
       </div>
     );
   }
 
+  // =========================================================================
+  // 2. AUTHENTICATED ADMIN DASHBOARD
+  // =========================================================================
   return (
-    <div className="min-h-screen bg-[#0A0908] text-[#F5F3F0] flex flex-col">
-      {/* Admin Topbar */}
-      <header className="sticky top-0 z-30 bg-[#110F0D]/95 backdrop-blur-md border-b border-[#262320]">
+    <div
+      data-testid="admin-dashboard-shell"
+      className="min-h-screen bg-[#F4F6FA] text-slate-900 flex flex-col"
+    >
+      {/* Top Bar (Deep Navy #1B365D) */}
+      <header className="sticky top-0 z-30 bg-[#1B365D] text-white shadow-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <span className="w-9 h-9 rounded-lg bg-[#F26522] flex items-center justify-center shrink-0">
-              <Hammer className="w-4 h-4 text-[#0A0908] stroke-[2.4]" aria-hidden="true" />
+            <span className="w-9 h-9 rounded-lg bg-[#2563EB] flex items-center justify-center shrink-0">
+              <Hammer className="w-4 h-4 text-white stroke-[2.4]" aria-hidden="true" />
             </span>
             <div>
-              <div className="font-display text-lg font-bold uppercase tracking-wide text-white leading-none">
+              <div className="font-display text-lg font-bold uppercase tracking-wide leading-none">
                 ВИВА ПРОМ · АДМИН
               </div>
-              <div className="text-[11px] text-[#9B958F] mt-0.5">
-                Управување со нарачки и каталог
+              <div className="text-[11px] text-blue-200 mt-0.5">
+                Управување со каталог, цени, слики и нарачки
               </div>
             </div>
           </div>
@@ -415,17 +547,17 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
             <button
               type="button"
               onClick={onNavigateStore}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#141210] border border-[#262320] hover:border-[#F26522] text-xs font-semibold text-[#D5CFC9] hover:text-white cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5 text-[#F26522]" aria-hidden="true" />
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Кон продавница</span>
             </button>
 
             <button
               type="button"
               data-testid="admin-logout-btn"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#1B1815] border border-[#2F2B27] hover:border-[#F59E8B] text-xs font-semibold text-[#F59E8B] cursor-pointer"
+              onClick={() => handleLogout()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/35 border border-red-300/30 text-xs font-semibold text-red-100 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Одјави се</span>
@@ -434,52 +566,145 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-t border-[#262320] flex items-center gap-2 py-2">
-          <button
-            type="button"
-            data-testid="admin-tab-orders"
-            onClick={() => setActiveTab('orders')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
-              activeTab === 'orders'
-                ? 'bg-[#F26522] text-[#0A0908]'
-                : 'text-[#C8C2BC] hover:bg-[#1B1815] hover:text-white'
-            }`}
-          >
-            <ShoppingBag className="w-4 h-4" aria-hidden="true" />
-            <span>Нарачки</span>
-          </button>
+        <div className="bg-[#152B4A] border-t border-white/10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-2 py-2">
+            <button
+              type="button"
+              data-testid="admin-tab-products"
+              onClick={() => setActiveTab('products')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                activeTab === 'products'
+                  ? 'bg-[#2563EB] text-white shadow-sm'
+                  : 'text-blue-100 hover:bg-white/10'
+              }`}
+            >
+              <Package className="w-4 h-4" aria-hidden="true" />
+              <span>Артикли и Слики</span>
+            </button>
 
-          <button
-            type="button"
-            data-testid="admin-tab-products"
-            onClick={() => setActiveTab('products')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
-              activeTab === 'products'
-                ? 'bg-[#F26522] text-[#0A0908]'
-                : 'text-[#C8C2BC] hover:bg-[#1B1815] hover:text-white'
-            }`}
-          >
-            <Package className="w-4 h-4" aria-hidden="true" />
-            <span>Артикли и Слики</span>
-          </button>
+            <button
+              type="button"
+              data-testid="admin-tab-orders"
+              onClick={() => setActiveTab('orders')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                activeTab === 'orders'
+                  ? 'bg-[#2563EB] text-white shadow-sm'
+                  : 'text-blue-100 hover:bg-white/10'
+              }`}
+            >
+              <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+              <span>Нарачки</span>
+              {stats && stats.newOrders > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#1B365D] text-[11px] font-bold tabular-nums">
+                  {stats.newOrders}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* KPI Stats Strip (GET /api/admin/stats) */}
+        <section
+          aria-label="Статистика"
+          data-testid="admin-stats-strip"
+          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5"
+        >
+          <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Групирани артикли</span>
+              <Layers className="w-4 h-4 text-[#2563EB]" />
+            </div>
+            <div
+              data-testid="stat-total-articles"
+              className="mt-2 font-display text-2xl font-bold text-[#1B365D] tabular-nums"
+            >
+              {statsLoading && !stats ? '…' : formatCount(stats?.totalArticles ?? 0)}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Вкупно SKU</span>
+              <Package className="w-4 h-4 text-[#2563EB]" />
+            </div>
+            <div
+              data-testid="stat-total-skus"
+              className="mt-2 font-display text-2xl font-bold text-[#1B365D] tabular-nums"
+            >
+              {statsLoading && !stats ? '…' : formatCount(stats?.totalSkus ?? 0)}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Активни SKU</span>
+              <BarChart3 className="w-4 h-4 text-emerald-600" />
+            </div>
+            <div
+              data-testid="stat-active-skus"
+              className="mt-2 font-display text-2xl font-bold text-emerald-700 tabular-nums"
+            >
+              {statsLoading && !stats ? '…' : formatCount(stats?.activeSkus ?? 0)}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('orders')}
+            className="rounded-xl bg-white border border-slate-200 hover:border-[#2563EB] p-4 shadow-xs text-left transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Нови / Вкупно нарачки</span>
+              <ShoppingBag className="w-4 h-4 text-[#2563EB]" />
+            </div>
+            <div
+              data-testid="stat-orders"
+              className="mt-2 font-display text-2xl font-bold text-[#1B365D] tabular-nums"
+            >
+              {statsLoading && !stats
+                ? '…'
+                : `${formatCount(stats?.newOrders ?? 0)} / ${formatCount(stats?.totalOrders ?? 0)}`}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('products');
+              setStatusFilter('flagged');
+              setProductsPage(1);
+            }}
+            className="rounded-xl bg-white border border-slate-200 hover:border-amber-500 p-4 shadow-xs text-left transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+              <span>Означени (data_flag)</span>
+              <AlertTriangle className="w-4 h-4 text-amber-500" />
+            </div>
+            <div
+              data-testid="stat-flagged"
+              className="mt-2 font-display text-2xl font-bold text-amber-600 tabular-nums"
+            >
+              {statsLoading && !stats ? '…' : formatCount(stats?.flaggedCount ?? 0)}
+            </div>
+          </button>
+        </section>
+
         {activeTab === 'orders' ? (
           /* ================= ORDERS TAB ================= */
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-4">
+            <div className="rounded-xl bg-white border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
               <div className="flex flex-wrap items-center gap-2">
                 {['', ...ORDER_STATUSES].map((st) => (
                   <button
                     key={st || 'all'}
                     type="button"
                     onClick={() => setOrderStatusFilter(st)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
                       orderStatusFilter === st
-                        ? 'bg-[#F26522] border-[#F26522] text-[#0A0908]'
-                        : 'bg-[#141210] border-[#262320] text-[#C8C2BC] hover:border-[#F26522]/60'
+                        ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-[#2563EB]'
                     }`}
                   >
                     {st || 'Сите нарачки'}
@@ -489,11 +714,14 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
 
               <button
                 type="button"
-                onClick={loadOrders}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#141210] border border-[#262320] hover:border-[#F26522] text-xs font-semibold text-white cursor-pointer"
+                onClick={() => {
+                  loadOrders();
+                  loadStats();
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 cursor-pointer"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 text-[#F26522] ${ordersLoading ? 'animate-spin' : ''}`}
+                  className={`w-3.5 h-3.5 text-[#2563EB] ${ordersLoading ? 'animate-spin' : ''}`}
                   aria-hidden="true"
                 />
                 <span>Освежи</span>
@@ -501,23 +729,29 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
             </div>
 
             {orderFeedback && (
-              <div className="p-3 rounded-lg bg-[#162218] border border-[#2C5E36] text-xs font-medium text-[#A3D9AD]">
-                {orderFeedback}
+              <div
+                className={`p-3.5 rounded-xl border text-xs font-semibold ${
+                  orderFeedback.type === 'err'
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                }`}
+              >
+                {orderFeedback.msg}
               </div>
             )}
 
             {ordersLoading ? (
-              <div className="py-16 flex items-center justify-center text-[#9B958F]">
-                <Loader2 className="w-5 h-5 animate-spin mr-2 text-[#F26522]" />
+              <div className="py-16 flex items-center justify-center text-slate-500">
+                <Loader2 className="w-5 h-5 animate-spin mr-2 text-[#2563EB]" />
                 <span>Се вчитуваат нарачките...</span>
               </div>
             ) : orders.length === 0 ? (
-              <div className="rounded-xl bg-[#141210] border border-[#262320] p-12 text-center">
-                <ShoppingBag className="w-8 h-8 text-[#6E6862] mx-auto mb-3" />
-                <p className="font-display text-xl uppercase text-white">
+              <div className="rounded-xl bg-white border border-slate-200 p-12 text-center shadow-xs">
+                <ShoppingBag className="w-8 h-8 text-slate-400 mx-auto mb-3" />
+                <p className="font-display text-xl uppercase text-[#1B365D]">
                   Нема евидентирани нарачки
                 </p>
-                <p className="text-xs text-[#9B958F] mt-1">
+                <p className="text-xs text-slate-500 mt-1">
                   Новите онлајн нарачки од продавницата ќе се појават овде автоматски.
                 </p>
               </div>
@@ -527,42 +761,42 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                   <div
                     key={order.id}
                     data-testid={`admin-order-${order.id}`}
-                    className="rounded-xl bg-[#141210] border border-[#262320] p-5 space-y-4"
+                    className="rounded-xl bg-white border border-slate-200 p-5 space-y-4 shadow-xs"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="font-display text-xl font-bold text-[#F26522] tabular-nums">
+                          <span className="font-display text-xl font-bold text-[#1B365D] tabular-nums">
                             Нарачка #{order.id}
                           </span>
-                          <span className="text-xs text-[#9B958F] tabular-nums">
+                          <span className="text-xs text-slate-500 tabular-nums">
                             {order.created_at}
                           </span>
                         </div>
                         <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-1 text-xs">
                           <div>
-                            <span className="text-[#9B958F]">Купувач: </span>
-                            <span className="font-semibold text-white">
+                            <span className="text-slate-500">Купувач: </span>
+                            <span className="font-semibold text-slate-900">
                               {order.customer_name}
                             </span>
                           </div>
                           <div>
-                            <span className="text-[#9B958F]">Телефон: </span>
+                            <span className="text-slate-500">Телефон: </span>
                             <a
                               href={`tel:${order.phone}`}
-                              className="font-semibold text-[#F26522] hover:underline"
+                              className="font-semibold text-[#2563EB] hover:underline"
                             >
                               {order.phone}
                             </a>
                           </div>
                           <div>
-                            <span className="text-[#9B958F]">Адреса: </span>
-                            <span className="text-[#D5CFC9]">{order.address}</span>
+                            <span className="text-slate-500">Адреса: </span>
+                            <span className="text-slate-800">{order.address}</span>
                           </div>
                         </div>
                         {order.note && (
-                          <div className="mt-1.5 text-xs text-[#C8C2BC]">
-                            <span className="text-[#9B958F]">Забелешка: </span>
+                          <div className="mt-1.5 text-xs text-slate-600">
+                            <span className="text-slate-500">Забелешка: </span>
                             {order.note}
                           </div>
                         )}
@@ -585,7 +819,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                               e.target.value as OrderStatus
                             )
                           }
-                          className="px-3 py-2 rounded-md bg-[#0A0908] border border-[#F26522]/60 text-xs font-bold text-white outline-none cursor-pointer"
+                          className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] text-xs font-bold text-[#1B365D] outline-none cursor-pointer"
                         >
                           {ORDER_STATUSES.map((st) => (
                             <option key={st} value={st}>
@@ -600,18 +834,17 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                           onClick={() => handleDeleteOrder(order.id)}
                           title="Избриши нарачка"
                           aria-label={`Избриши нарачка #${order.id}`}
-                          className="p-2 rounded-md bg-[#1B1815] border border-[#262320] hover:border-[#F59E8B] text-[#9B958F] hover:text-[#F59E8B] cursor-pointer"
+                          className="p-2 rounded-lg bg-red-50 border border-red-200 hover:bg-red-100 text-red-600 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
 
-                    {/* Itemized Шифра breakdown */}
-                    <div className="rounded-lg bg-[#0A0908] border border-[#262320] overflow-x-auto">
+                    <div className="rounded-lg border border-slate-200 overflow-x-auto">
                       <table className="w-full text-left text-xs">
                         <thead>
-                          <tr className="border-b border-[#262320] text-[#9B958F] uppercase text-[10.5px]">
+                          <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 uppercase text-[10.5px]">
                             <th className="py-2.5 px-3">Шифра</th>
                             <th className="py-2.5 px-3">Артикл</th>
                             <th className="py-2.5 px-3 text-right">Кол.</th>
@@ -619,36 +852,36 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                             <th className="py-2.5 px-3 text-right">Износ</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#1D1A17]">
+                        <tbody className="divide-y divide-slate-100">
                           {order.items.map((item, idx) => (
                             <tr key={`${item.sifra}-${idx}`}>
-                              <td className="py-2 px-3 font-mono font-semibold text-[#F26522] whitespace-nowrap">
+                              <td className="py-2 px-3 font-mono font-semibold text-[#2563EB] whitespace-nowrap">
                                 Шифра: {item.sifra}
                               </td>
-                              <td className="py-2 px-3 text-white font-medium">
+                              <td className="py-2 px-3 text-slate-900 font-medium">
                                 {item.naziv_mk}
                               </td>
-                              <td className="py-2 px-3 text-right tabular-nums text-[#D5CFC9]">
+                              <td className="py-2 px-3 text-right tabular-nums text-slate-700">
                                 {item.qty}
                               </td>
-                              <td className="py-2 px-3 text-right tabular-nums text-[#9B958F]">
+                              <td className="py-2 px-3 text-right tabular-nums text-slate-500">
                                 {formatMkdAmount(item.prodcenad)}
                               </td>
-                              <td className="py-2 px-3 text-right tabular-nums font-semibold text-white">
+                              <td className="py-2 px-3 text-right tabular-nums font-semibold text-slate-900">
                                 {formatMkdAmount(item.qty * item.prodcenad)}
                               </td>
                             </tr>
                           ))}
                         </tbody>
                         <tfoot>
-                          <tr className="border-t border-[#262320] bg-[#141210]">
+                          <tr className="border-t border-slate-200 bg-slate-50">
                             <td
                               colSpan={4}
-                              className="py-2.5 px-3 text-right font-semibold uppercase text-[#9B958F]"
+                              className="py-2.5 px-3 text-right font-semibold uppercase text-slate-500"
                             >
                               Вкупно за нарачка:
                             </td>
-                            <td className="py-2.5 px-3 text-right font-display text-base font-bold text-[#F26522] tabular-nums">
+                            <td className="py-2.5 px-3 text-right font-display text-base font-bold text-[#1B365D] tabular-nums">
                               {formatMkdAmount(order.total_mkd)}
                             </td>
                           </tr>
@@ -662,13 +895,13 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
           </div>
         ) : (
           /* ================= PRODUCTS & IMAGES TAB ================= */
-          <div className="space-y-5">
-            {/* Toolbar */}
-            <div className="rounded-xl bg-[#141210] border border-[#262320] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 flex-1">
-                <div className="relative flex-1 min-w-[220px]">
+          <div className="space-y-4">
+            {/* Search + Cascading Category Filters + New Product CTA */}
+            <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs space-y-3">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="relative flex-1">
                   <Search
-                    className="w-4 h-4 text-[#9B958F] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -676,114 +909,174 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                     data-testid="admin-product-search"
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
-                    placeholder="Пребарај по шифра (пр. 4840) или назив..."
-                    className="w-full pl-9 pr-8 py-2 rounded-md bg-[#0A0908] border border-[#262320] focus:border-[#F26522] text-sm text-white outline-none"
+                    placeholder="Пребарај по шифра (пр. 4840), slika_kod, назив или parent_naziv..."
+                    className="w-full pl-10 pr-9 py-2.5 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 text-sm text-slate-900 placeholder:text-slate-400 outline-none"
                   />
                   {searchInput && (
                     <button
                       type="button"
                       onClick={() => setSearchInput('')}
-                      aria-label="Исчисти"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9B958F] hover:text-white cursor-pointer"
+                      aria-label="Исчисти пребарување"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   )}
                 </div>
 
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <select
+                    data-testid="admin-status-filter"
+                    value={statusFilter}
+                    onChange={(e) => {
+                      setStatusFilter(e.target.value as ProductStatusFilter);
+                      setProductsPage(1);
+                    }}
+                    aria-label="Филтер по статус"
+                    className="px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-300 text-xs font-semibold text-slate-800 outline-none cursor-pointer"
+                  >
+                    <option value="all">Сите статуси</option>
+                    <option value="active">Само активни</option>
+                    <option value="inactive">Само неактивни</option>
+                    <option value="flagged">Само означени (data_flag)</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    data-testid="admin-new-product-btn"
+                    onClick={() => setNewModalOpen(true)}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                    <span>Нов артикл</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 3-Level Cascading Category Filters */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <select
                   value={catFilter}
                   onChange={(e) => {
                     setCatFilter(e.target.value);
+                    setPodFilter('');
+                    setPodPodFilter('');
                     setProductsPage(1);
                   }}
-                  aria-label="Филтер по категорија"
-                  className="px-3 py-2 rounded-md bg-[#0A0908] border border-[#262320] text-xs text-white outline-none cursor-pointer"
+                  aria-label="Главна категорија"
+                  className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 outline-none cursor-pointer"
                 >
-                  <option value="">Сите категории</option>
+                  <option value="">Сите главни категории</option>
                   {categories.map((c) => (
                     <option key={c.name} value={c.name}>
-                      {c.name} ({formatCount(c.count)})
+                      {c.name} ({formatCount(c.sku_count)})
                     </option>
                   ))}
                 </select>
 
                 <select
-                  value={statusFilter}
+                  value={podFilter}
+                  disabled={!selectedMainCatNode}
                   onChange={(e) => {
-                    setStatusFilter(e.target.value as 'all' | 'active' | 'inactive');
+                    setPodFilter(e.target.value);
+                    setPodPodFilter('');
                     setProductsPage(1);
                   }}
-                  aria-label="Филтер по активност"
-                  className="px-3 py-2 rounded-md bg-[#0A0908] border border-[#262320] text-xs text-white outline-none cursor-pointer"
+                  aria-label="Поткатегорија"
+                  className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 disabled:opacity-50 text-xs font-medium text-slate-800 outline-none cursor-pointer"
                 >
-                  <option value="all">Сите статуси</option>
-                  <option value="active">Само активни</option>
-                  <option value="inactive">Само неактивни</option>
+                  <option value="">Сите поткатегории</option>
+                  {(selectedMainCatNode?.children ?? []).map((s) => (
+                    <option key={s.name} value={s.name}>
+                      {s.name} ({formatCount(s.sku_count)})
+                    </option>
+                  ))}
                 </select>
 
-                <label className="inline-flex items-center gap-2 px-3 py-2 rounded-md bg-[#0A0908] border border-[#262320] text-xs text-[#D5CFC9] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={flaggedOnly}
-                    onChange={(e) => {
-                      setFlaggedOnly(e.target.checked);
-                      setProductsPage(1);
-                    }}
-                    className="accent-[#F26522]"
-                  />
-                  <span>Само означени (data_flag)</span>
-                </label>
+                <select
+                  value={podPodFilter}
+                  disabled={!selectedPodCatNode}
+                  onChange={(e) => {
+                    setPodPodFilter(e.target.value);
+                    setProductsPage(1);
+                  }}
+                  aria-label="Под-поткатегорија"
+                  className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 disabled:opacity-50 text-xs font-medium text-slate-800 outline-none cursor-pointer"
+                >
+                  <option value="">Сите под-поткатегории</option>
+                  {(selectedPodCatNode?.children ?? []).map((ss) => (
+                    <option key={ss.name} value={ss.name}>
+                      {ss.name} ({formatCount(ss.sku_count)})
+                    </option>
+                  ))}
+                </select>
               </div>
-
-              <button
-                type="button"
-                data-testid="admin-new-product-btn"
-                onClick={() => setNewModalOpen(true)}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-display text-sm font-bold uppercase tracking-wider cursor-pointer shrink-0"
-              >
-                <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
-                <span>+ Нов артикл</span>
-              </button>
             </div>
 
             {productToast && (
               <div
                 data-testid="admin-product-toast"
-                className="p-3 rounded-lg bg-[#162218] border border-[#2C5E36] text-xs font-medium text-[#A3D9AD]"
+                className={`p-3.5 rounded-xl border text-xs font-semibold ${
+                  productToast.type === 'err'
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                }`}
               >
-                {productToast}
+                {productToast.msg}
               </div>
             )}
 
-            <div className="text-xs text-[#9B958F] tabular-nums">
-              Пронајдени <span className="text-white font-semibold">{formatCount(productsTotal)}</span> артикли · Страница {productsPage} од {productsTotalPages}
+            <div className="flex items-center justify-between text-xs text-slate-600 tabular-nums">
+              <span>
+                Пронајдени{' '}
+                <strong className="text-[#1B365D]">
+                  {formatCount(productsTotal)}
+                </strong>{' '}
+                SKU редови · Страница {productsPage} од {productsTotalPages}
+              </span>
+              {(searchInput || catFilter || statusFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput('');
+                    setDebouncedSearch('');
+                    setCatFilter('');
+                    setPodFilter('');
+                    setPodPodFilter('');
+                    setStatusFilter('all');
+                    setProductsPage(1);
+                  }}
+                  className="text-[#2563EB] hover:underline font-semibold cursor-pointer"
+                >
+                  Исчисти филтри
+                </button>
+              )}
             </div>
 
             {/* Products Table */}
-            <div className="rounded-xl bg-[#141210] border border-[#262320] overflow-x-auto">
+            <div className="rounded-xl bg-white border border-slate-200 overflow-x-auto shadow-xs">
               {productsLoading ? (
-                <div className="py-16 flex items-center justify-center text-[#9B958F]">
-                  <Loader2 className="w-5 h-5 animate-spin mr-2 text-[#F26522]" />
+                <div className="py-16 flex items-center justify-center text-slate-500">
+                  <Loader2 className="w-5 h-5 animate-spin mr-2 text-[#2563EB]" />
                   <span>Се пребарува каталогот...</span>
                 </div>
               ) : products.length === 0 ? (
-                <div className="py-14 text-center text-sm text-[#9B958F]">
+                <div className="py-14 text-center text-sm text-slate-500">
                   Нема пронајдени артикли за зададените филтри.
                 </div>
               ) : (
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[#262320] bg-[#100E0C] text-[#9B958F] uppercase text-[10.5px]">
+                    <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 uppercase text-[10.5px]">
                       <th className="py-3 px-3">Слика</th>
-                      <th className="py-3 px-3">Шифра / Артикл</th>
+                      <th className="py-3 px-3">Шифра / Артикл / Варијанта</th>
                       <th className="py-3 px-3">Категорија</th>
                       <th className="py-3 px-3">Цена (МКД)</th>
                       <th className="py-3 px-3">Статус</th>
                       <th className="py-3 px-3 text-right">Акции</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#201D1A]">
+                  <tbody className="divide-y divide-slate-100">
                     {products.map((product) => {
                       const draftVal =
                         priceDrafts[product.id] ?? String(product.prodcenad);
@@ -796,12 +1089,12 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                         <tr
                           key={product.id}
                           data-testid={`admin-product-row-${product.sifra}`}
-                          className="hover:bg-[#181512]/70"
+                          className="hover:bg-slate-50/80"
                         >
-                          {/* Image + WebP Uploader */}
+                          {/* Thumbnail + WebP Upload */}
                           <td className="py-3 px-3">
                             <div className="flex items-center gap-2.5">
-                              <div className="w-12 h-12 rounded-md overflow-hidden border border-[#262320] shrink-0">
+                              <div className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
                                 <ProductImage
                                   slikaKod={product.slika_kod}
                                   sifra={product.sifra}
@@ -813,15 +1106,19 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                                 />
                               </div>
 
-                              <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#1B1815] border border-[#2F2B27] hover:border-[#F26522] text-[11px] font-semibold text-[#D5CFC9] hover:text-white cursor-pointer whitespace-nowrap">
+                              <label
+                                data-testid={`upload-image-label-${product.sifra}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-50 border border-blue-200 hover:bg-blue-100 text-[11px] font-semibold text-[#1B365D] cursor-pointer whitespace-nowrap"
+                              >
                                 {isUploading ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F26522]" />
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
                                 ) : (
-                                  <ImagePlus className="w-3.5 h-3.5 text-[#F26522]" />
+                                  <ImagePlus className="w-3.5 h-3.5 text-[#2563EB]" />
                                 )}
                                 <span>{isUploading ? '...' : 'Слика'}</span>
                                 <input
                                   type="file"
+                                  data-testid={`upload-image-input-${product.sifra}`}
                                   accept="image/jpeg,image/png,image/webp"
                                   className="hidden"
                                   disabled={isUploading}
@@ -835,31 +1132,57 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                             </div>
                           </td>
 
-                          {/* Шифра + Name */}
+                          {/* Шифра + Name + Variant Metadata */}
                           <td className="py-3 px-3 max-w-xs">
-                            <div className="font-mono font-bold text-[#F26522] tabular-nums">
-                              Шифра: {product.sifra}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono font-bold text-[#2563EB] tabular-nums">
+                                Шифра: {product.sifra}
+                              </span>
+                              {product.slika_kod !== product.sifra && (
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                  img: {product.slika_kod}
+                                </span>
+                              )}
                             </div>
-                            <div className="font-semibold text-white text-sm leading-snug mt-0.5">
+                            <div className="font-semibold text-slate-900 text-sm leading-snug mt-0.5">
                               {product.naziv_mk}
                             </div>
+                            {(product.parent_sku || product.varijanta_vrednost) && (
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                                {product.parent_sku && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">
+                                    Parent: {product.parent_sku}
+                                  </span>
+                                )}
+                                {product.varijanta_vrednost && (
+                                  <span className="px-1.5 py-0.5 rounded bg-blue-50 text-[#2563EB] font-semibold">
+                                    {product.varijanta_vrednost}
+                                  </span>
+                                )}
+                                {(product.broj_varijanti ?? 1) > 1 && (
+                                  <span className="text-slate-500">
+                                    ({product.broj_varijanti} варијанти)
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             {product.data_flag && (
-                              <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2B1F11] border border-[#6E491D] text-[10px] text-[#F5B971]">
-                                <AlertTriangle className="w-3 h-3 shrink-0" />
+                              <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] text-amber-800">
+                                <AlertTriangle className="w-3 h-3 shrink-0 text-amber-600" />
                                 <span>{product.data_flag}</span>
                               </div>
                             )}
                           </td>
 
                           {/* Category path */}
-                          <td className="py-3 px-3 max-w-[240px]">
-                            <div className="font-semibold text-[#D5CFC9]">
+                          <td className="py-3 px-3 max-w-[230px]">
+                            <div className="font-semibold text-slate-800">
                               {product.kategorija}
                             </div>
-                            <div className="text-[11px] text-[#9B958F]">
+                            <div className="text-[11px] text-slate-600">
                               {product.podkategorija}
                             </div>
-                            <div className="text-[11px] text-[#7A746E]">
+                            <div className="text-[11px] text-slate-400">
                               {product.pod_podkategorija}
                             </div>
                           </td>
@@ -885,19 +1208,19 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                                   }
                                 }}
                                 aria-label={`Цена за ${product.naziv_mk}`}
-                                className="w-24 px-2.5 py-1.5 rounded bg-[#0A0908] border border-[#262320] focus:border-[#F26522] text-sm font-bold text-white tabular-nums outline-none"
+                                className="w-24 px-2.5 py-1.5 rounded-md bg-slate-50 border border-slate-300 focus:border-[#2563EB] text-sm font-bold text-slate-900 tabular-nums outline-none"
                               />
                               <button
                                 type="button"
                                 data-testid={`save-price-${product.sifra}`}
                                 onClick={() => handleSaveInlinePrice(product)}
                                 disabled={isSaving}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-bold transition-colors cursor-pointer ${
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
                                   isSaved
-                                    ? 'bg-[#2C5E36] text-[#A3D9AD]'
+                                    ? 'bg-emerald-600 text-white'
                                     : isDirty
-                                      ? 'bg-[#F26522] text-[#0A0908]'
-                                      : 'bg-[#1B1815] border border-[#2F2B27] text-[#C8C2BC] hover:border-[#F26522]'
+                                      ? 'bg-[#2563EB] text-white'
+                                      : 'bg-slate-100 border border-slate-200 text-slate-700 hover:border-[#2563EB]'
                                 }`}
                               >
                                 {isSaving ? (
@@ -916,27 +1239,42 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                           <td className="py-3 px-3">
                             <button
                               type="button"
+                              data-testid={`toggle-active-${product.sifra}`}
                               onClick={() => handleToggleActive(product)}
                               className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
                                 product.aktiven === 1
-                                  ? 'bg-[#162619] border-[#2C5E36] text-[#6EE787]'
-                                  : 'bg-[#241614] border-[#522D28] text-[#F59E8B]'
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                  : 'bg-red-50 border-red-200 text-red-700'
                               }`}
                             >
                               {product.aktiven === 1 ? 'Активен' : 'Неактивен'}
                             </button>
                           </td>
 
-                          {/* Full Edit Button */}
-                          <td className="py-3 px-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => setEditingProduct(product)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#1B1815] border border-[#262320] hover:border-[#F26522] text-xs text-[#D5CFC9] hover:text-white cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5 text-[#F26522]" />
-                              <span>Уреди</span>
-                            </button>
+                          {/* Edit + Delete Actions */}
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-testid={`edit-product-${product.sifra}`}
+                                onClick={() => setEditingProduct(product)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-blue-50 border border-slate-200 hover:border-[#2563EB] text-xs font-semibold text-slate-800 cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-[#2563EB]" />
+                                <span>Уреди</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                data-testid={`delete-product-${product.sifra}`}
+                                onClick={() => setDeletingProduct(product)}
+                                title="Избриши артикл"
+                                aria-label={`Избриши ${product.naziv_mk}`}
+                                className="p-1.5 rounded-md bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -949,7 +1287,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
             {/* Pagination */}
             {productsTotalPages > 1 && (
               <div className="flex items-center justify-between pt-2">
-                <span className="text-xs text-[#9B958F] tabular-nums">
+                <span className="text-xs text-slate-600 tabular-nums">
                   Страница {productsPage} од {productsTotalPages}
                 </span>
                 <div className="flex items-center gap-2">
@@ -957,7 +1295,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                     type="button"
                     disabled={productsPage <= 1}
                     onClick={() => setProductsPage((p) => Math.max(1, p - 1))}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#141210] border border-[#262320] disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-[#2563EB] disabled:opacity-40 text-xs font-semibold text-slate-800 cursor-pointer"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                     <span>Претходна</span>
@@ -968,7 +1306,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                     onClick={() =>
                       setProductsPage((p) => Math.min(productsTotalPages, p + 1))
                     }
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#141210] border border-[#262320] disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-[#2563EB] disabled:opacity-40 text-xs font-semibold text-slate-800 cursor-pointer"
                   >
                     <span>Следна</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -986,11 +1324,22 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
           title="Додај нов артикл"
           categories={categories}
           onClose={() => setNewModalOpen(false)}
-          onSubmit={async (values) => {
-            await createAdminProduct(token, values);
+          onSubmit={async (values, imageFile) => {
+            const res = await createAdminProduct(token, values);
+            if (imageFile && res.product?.slika_kod) {
+              const webpBlob = await compressImageToWebp(imageFile, 800, 0.82);
+              await uploadAdminProductImage(token, res.product.slika_kod, webpBlob);
+              setImageCacheBust((prev) => ({
+                ...prev,
+                [res.product.slika_kod]: Date.now(),
+              }));
+            }
             setNewModalOpen(false);
-            flashProductToast(`Додаден нов артикл (Шифра: ${values.sifra}).`);
+            flashProductToast(
+              `Додаден нов артикл: ${res.product.naziv_mk} (Шифра: ${res.product.sifra}, слика: ${res.product.slika_kod}.webp).`
+            );
             loadProducts();
+            loadStats();
           }}
         />
       )}
@@ -1003,7 +1352,18 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
           initial={editingProduct}
           onClose={() => setEditingProduct(null)}
           onSubmit={async (values) => {
-            const res = await updateAdminProduct(token, editingProduct.id, values);
+            const res = await updateAdminProduct(token, editingProduct.id, {
+              sifra: values.sifra,
+              naziv_mk: values.naziv_mk,
+              parent_naziv: values.parent_naziv || values.naziv_mk,
+              prodcenad: values.prodcenad,
+              kategorija: values.kategorija,
+              podkategorija: values.podkategorija,
+              pod_podkategorija: values.pod_podkategorija,
+              varijanta_tip: values.varijanta_tip,
+              varijanta_vrednost: values.varijanta_vrednost,
+              aktiven: values.aktiven,
+            });
             setProducts((prev) =>
               prev.map((p) => (p.id === editingProduct.id ? res.product : p))
             );
@@ -1013,8 +1373,66 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
             }));
             setEditingProduct(null);
             flashProductToast(`Артиклот ${res.product.sifra} е ажуриран.`);
+            loadStats();
           }}
         />
+      )}
+
+      {/* Confirm Delete Product Modal */}
+      {deletingProduct && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="confirm-delete-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingBusy) {
+              setDeletingProduct(null);
+            }
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-[#1B365D]">
+                  Потврди бришење на артикл
+                </h3>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  Дали сте сигурни дека сакате трајно да го избришете{' '}
+                  <strong>{deletingProduct.naziv_mk}</strong> (Шифра:{' '}
+                  <code className="font-mono text-[#2563EB]">
+                    {deletingProduct.sifra}
+                  </code>
+                  )? Ќе се избрише и неговата слика од R2 (ако постои).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deletingBusy}
+                onClick={() => setDeletingProduct(null)}
+                className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Откажи
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-delete-product-btn"
+                disabled={deletingBusy}
+                onClick={handleConfirmDeleteProduct}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+              >
+                {deletingBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Избриши трајно</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -1025,15 +1443,22 @@ interface ProductFormModalProps {
   categories: MainCategoryNode[];
   initial?: Product;
   onClose: () => void;
-  onSubmit: (values: {
-    sifra: string;
-    naziv_mk: string;
-    prodcenad: number;
-    kategorija: string;
-    podkategorija: string;
-    pod_podkategorija: string;
-    aktiven: number;
-  }) => Promise<void>;
+  onSubmit: (
+    values: {
+      sifra: string;
+      naziv_mk: string;
+      parent_naziv?: string;
+      prodcenad: number;
+      kategorija: string;
+      podkategorija: string;
+      pod_podkategorija: string;
+      aktiven: number;
+      parent_sku?: string;
+      varijanta_tip?: string;
+      varijanta_vrednost?: string;
+    },
+    imageFile?: File | null
+  ) => Promise<void>;
 }
 
 function ProductFormModal({
@@ -1046,6 +1471,7 @@ function ProductFormModal({
   const defaultMain = initial?.kategorija || categories[0]?.name || 'Наши производи';
   const [sifra, setSifra] = useState(initial?.sifra || '');
   const [nazivMk, setNazivMk] = useState(initial?.naziv_mk || '');
+  const [parentNaziv, setParentNaziv] = useState(initial?.parent_naziv || '');
   const [prodcenad, setProdcenad] = useState(String(initial?.prodcenad ?? 0));
   const [kategorija, setKategorija] = useState(defaultMain);
 
@@ -1059,14 +1485,27 @@ function ProductFormModal({
   );
 
   const subObj = useMemo(
-    () => mainObj?.children.find((s) => s.name === podkategorija) ?? mainObj?.children[0],
+    () =>
+      mainObj?.children.find((s) => s.name === podkategorija) ??
+      mainObj?.children[0],
     [mainObj, podkategorija]
   );
 
   const [podPodkategorija, setPodPodkategorija] = useState(
     initial?.pod_podkategorija || subObj?.children[0]?.name || ''
   );
+  const [parentSku, setParentSku] = useState(initial?.parent_sku || '');
+  const [isVariantMode, setIsVariantMode] = useState(
+    Boolean(initial?.varijanta_vrednost)
+  );
+  const [varijantaTip, setVarijantaTip] = useState(
+    initial?.varijanta_tip || 'Димензија / Големина'
+  );
+  const [varijantaVrednost, setVarijantaVrednost] = useState(
+    initial?.varijanta_vrednost || ''
+  );
   const [aktiven, setAktiven] = useState<number>(initial?.aktiven ?? 1);
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1089,15 +1528,26 @@ function ProductFormModal({
     setError(null);
     setSaving(true);
     try {
-      await onSubmit({
-        sifra: sifra.trim(),
-        naziv_mk: nazivMk.trim(),
-        prodcenad: Number(prodcenad) || 0,
-        kategorija,
-        podkategorija,
-        pod_podkategorija: podPodkategorija,
-        aktiven,
-      });
+      await onSubmit(
+        {
+          sifra: sifra.trim(),
+          naziv_mk: nazivMk.trim(),
+          parent_naziv: initial ? parentNaziv.trim() || nazivMk.trim() : undefined,
+          prodcenad: Number(prodcenad),
+          kategorija,
+          podkategorija,
+          pod_podkategorija: podPodkategorija,
+          aktiven,
+          parent_sku: !initial && isVariantMode ? parentSku.trim() || undefined : undefined,
+          varijanta_tip:
+            isVariantMode || initial?.varijanta_tip ? varijantaTip.trim() : '',
+          varijanta_vrednost:
+            isVariantMode || initial?.varijanta_vrednost
+              ? varijantaVrednost.trim()
+              : '',
+        },
+        imageFile
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Грешка при зачувување.');
     } finally {
@@ -1109,20 +1559,22 @@ function ProductFormModal({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
+      data-testid="product-form-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg rounded-xl bg-[#141210] border border-[#262320] shadow-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#262320] flex items-center justify-between">
-          <h2 className="font-display text-xl font-bold uppercase text-white">
+      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl">
+        <div className="px-6 py-4 bg-[#1B365D] text-white flex items-center justify-between">
+          <h2 className="font-display text-xl font-bold uppercase tracking-wide">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-md bg-[#1B1815] border border-[#262320] flex items-center justify-center text-[#C8C2BC] cursor-pointer"
+            aria-label="Затвори"
+            className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1131,57 +1583,75 @@ function ProductFormModal({
         <form onSubmit={handleFormSubmit} className="p-6 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
                 Шифра *
               </label>
               <input
                 type="text"
+                data-testid="modal-sifra-input"
                 required
                 value={sifra}
                 onChange={(e) => setSifra(e.target.value)}
-                placeholder="пр. 4840"
-                className="w-full px-3 py-2 rounded-md bg-[#0A0908] border border-[#262320] focus:border-[#F26522] text-sm text-white outline-none"
+                placeholder="пр. TEST-999"
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] text-sm text-slate-900 outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
                 Цена (МКД) *
               </label>
               <input
                 type="number"
+                data-testid="modal-price-input"
                 min={0}
                 step="any"
                 required
                 value={prodcenad}
                 onChange={(e) => setProdcenad(e.target.value)}
-                className="w-full px-3 py-2 rounded-md bg-[#0A0908] border border-[#262320] focus:border-[#F26522] text-sm text-white outline-none"
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] text-sm text-slate-900 outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
               Назив (Македонски) *
             </label>
             <input
               type="text"
+              data-testid="modal-name-input"
               required
               value={nazivMk}
               onChange={(e) => setNazivMk(e.target.value)}
               placeholder="пр. БЕТОНСКА ЧЕШМА (СИВА)"
-              className="w-full px-3 py-2 rounded-md bg-[#0A0908] border border-[#262320] focus:border-[#F26522] text-sm text-white outline-none"
+              className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] text-sm text-slate-900 outline-none"
             />
           </div>
 
+          {initial && (
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                Основен назив (parent_naziv)
+              </label>
+              <input
+                type="text"
+                value={parentNaziv}
+                onChange={(e) => setParentNaziv(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] text-sm text-slate-900 outline-none"
+              />
+            </div>
+          )}
+
           <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
               Главна категорија *
             </label>
             <select
+              data-testid="modal-kategorija-select"
               value={kategorija}
               onChange={(e) => handleMainChange(e.target.value)}
-              className="w-full px-3 py-2 rounded-md bg-[#0A0908] border border-[#262320] text-sm text-white outline-none"
+              className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-sm text-slate-900 outline-none"
             >
               {categories.map((c) => (
                 <option key={c.name} value={c.name}>
@@ -1192,13 +1662,14 @@ function ProductFormModal({
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
               Поткатегорија *
             </label>
             <select
+              data-testid="modal-podkategorija-select"
               value={podkategorija}
               onChange={(e) => handleSubChange(e.target.value)}
-              className="w-full px-3 py-2 rounded-md bg-[#0A0908] border border-[#262320] text-sm text-white outline-none"
+              className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-sm text-slate-900 outline-none"
             >
               {(mainObj?.children ?? []).map((s) => (
                 <option key={s.name} value={s.name}>
@@ -1209,13 +1680,14 @@ function ProductFormModal({
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#9B958F] mb-1">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
               Под-поткатегорија *
             </label>
             <select
+              data-testid="modal-podpodkategorija-select"
               value={podPodkategorija}
               onChange={(e) => setPodPodkategorija(e.target.value)}
-              className="w-full px-3 py-2 rounded-md bg-[#0A0908] border border-[#262320] text-sm text-white outline-none"
+              className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-sm text-slate-900 outline-none"
             >
               {(subObj?.children ?? []).map((ss) => (
                 <option key={ss.name} value={ss.name}>
@@ -1225,34 +1697,109 @@ function ProductFormModal({
             </select>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs text-[#D5CFC9] cursor-pointer">
+          {/* Optional Dimension Variant Fields */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1B365D] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isVariantMode}
+                onChange={(e) => setIsVariantMode(e.target.checked)}
+                className="accent-[#2563EB]"
+              />
+              <span>
+                {initial
+                  ? 'Варијанта / димензија'
+                  : 'Додај како димензија на постоечки артикл (parent_sku)'}
+              </span>
+            </label>
+
+            {isVariantMode && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {!initial && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Parent SKU
+                    </label>
+                    <input
+                      type="text"
+                      value={parentSku}
+                      onChange={(e) => setParentSku(e.target.value)}
+                      placeholder="пр. P-2498"
+                      className="w-full px-2.5 py-1.5 rounded-md bg-white border border-slate-300 text-xs text-slate-900 outline-none"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Тип на варијанта
+                  </label>
+                  <input
+                    type="text"
+                    value={varijantaTip}
+                    onChange={(e) => setVarijantaTip(e.target.value)}
+                    placeholder="Димензија / Големина"
+                    className="w-full px-2.5 py-1.5 rounded-md bg-white border border-slate-300 text-xs text-slate-900 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Вредност
+                  </label>
+                  <input
+                    type="text"
+                    value={varijantaVrednost}
+                    onChange={(e) => setVarijantaVrednost(e.target.value)}
+                    placeholder="пр. 2.6M"
+                    className="w-full px-2.5 py-1.5 rounded-md bg-white border border-slate-300 text-xs text-slate-900 outline-none"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {!initial && (
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                Слика на артикл (опционално — автоматски WebP 800×800)
+              </label>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => setImageFile(e.target.files?.[0] ?? null)}
+                className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-md file:border-0 file:bg-blue-50 file:text-[#2563EB] file:font-semibold hover:file:bg-blue-100 cursor-pointer"
+              />
+            </div>
+          )}
+
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
             <input
               type="checkbox"
               checked={aktiven === 1}
               onChange={(e) => setAktiven(e.target.checked ? 1 : 0)}
-              className="accent-[#F26522]"
+              className="accent-[#2563EB]"
             />
             <span>Активен артикл (видлив во продавницата)</span>
           </label>
 
           {error && (
-            <div className="p-3 rounded bg-[#241614] border border-[#522D28] text-xs text-[#F59E8B]">
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700">
               {error}
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2.5 pt-2">
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-md bg-[#1B1815] border border-[#262320] text-xs font-semibold text-[#C8C2BC] cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
             >
               Откажи
             </button>
             <button
               type="submit"
+              data-testid="modal-save-product-btn"
               disabled={saving}
-              className="px-5 py-2 rounded-md bg-[#F26522] hover:bg-[#FF7A38] disabled:opacity-50 text-[#0A0908] font-display text-sm font-bold uppercase tracking-wider cursor-pointer"
+              className="px-5 py-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
             >
               {saving ? 'Зачувување...' : 'Зачувај'}
             </button>

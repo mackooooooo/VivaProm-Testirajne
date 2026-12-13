@@ -2,6 +2,7 @@ export interface Env {
   DB: D1Database;
   IMAGES: R2Bucket;
   ADMIN_PASSWORD?: string;
+  ADMIN_SECRET?: string;
   VIBER_BOT_TOKEN?: string;
   VIBER_ADMIN_ID?: string;
   TELEGRAM_BOT_TOKEN?: string;

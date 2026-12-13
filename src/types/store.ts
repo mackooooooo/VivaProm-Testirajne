@@ -116,6 +116,16 @@ export interface AdminProductsResponse {
   totalPages: number;
 }
 
+export interface AdminStatsResponse {
+  ok: true;
+  totalArticles: number;
+  totalSkus: number;
+  activeSkus: number;
+  newOrders: number;
+  totalOrders: number;
+  flaggedCount: number;
+}
+
 export type SortOption = '' | 'price_asc' | 'price_desc' | 'name_asc';
 
 export interface CategorySelection {

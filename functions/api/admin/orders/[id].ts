@@ -1,4 +1,3 @@
-import { requireAdminAuth } from '../../_shared/auth';
 import {
   ALLOWED_ORDER_STATUSES,
   errorResponse,
@@ -6,6 +5,7 @@ import {
   type Env,
   type OrderRow,
 } from '../../_shared/types';
+import { requireAdminAuth } from '../_auth';
 
 export const onRequestPatch: PagesFunction<Env> = async (context) => {
   const authError = await requireAdminAuth(context.request, context.env);

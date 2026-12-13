@@ -1,10 +1,10 @@
-import { requireAdminAuth } from '../../_shared/auth';
 import {
   errorResponse,
   jsonResponse,
   type Env,
   type ProductRow,
 } from '../../_shared/types';
+import { requireAdminAuth } from '../_auth';
 
 export const onRequestPatch: PagesFunction<Env> = async (context) => {
   const authError = await requireAdminAuth(context.request, context.env);
@@ -41,6 +41,16 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       if (!name) return errorResponse('Називот не може да биде празен.', 400);
       updates.push('naziv_mk = ?');
       bindings.push(name);
+    }
+
+    if (body.parent_naziv !== undefined) {
+      const pName =
+        typeof body.parent_naziv === 'string' ? body.parent_naziv.trim() : '';
+      if (!pName) {
+        return errorResponse('Основниот назив не може да биде празен.', 400);
+      }
+      updates.push('parent_naziv = ?');
+      bindings.push(pName);
     }
 
     if (body.aktiven !== undefined) {
@@ -86,6 +96,22 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       bindings.push(sifra);
     }
 
+    if (body.varijanta_tip !== undefined) {
+      const vTip =
+        typeof body.varijanta_tip === 'string' ? body.varijanta_tip.trim() : '';
+      updates.push('varijanta_tip = ?');
+      bindings.push(vTip);
+    }
+
+    if (body.varijanta_vrednost !== undefined) {
+      const vVal =
+        typeof body.varijanta_vrednost === 'string'
+          ? body.varijanta_vrednost.trim()
+          : '';
+      updates.push('varijanta_vrednost = ?');
+      bindings.push(vVal);
+    }
+
     if (body.data_flag !== undefined) {
       const flag = typeof body.data_flag === 'string' ? body.data_flag.trim() : '';
       updates.push('data_flag = ?');
@@ -123,5 +149,70 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
   } catch (err) {
     console.error('PATCH /api/admin/products/:id error:', err);
     return errorResponse('Грешка при ажурирање на артиклот.', 500);
+  }
+};
+
+export const onRequestDelete: PagesFunction<Env> = async (context) => {
+  const authError = await requireAdminAuth(context.request, context.env);
+  if (authError) return authError;
+
+  try {
+    const id = Number.parseInt(String(context.params.id || ''), 10);
+    if (!Number.isFinite(id) || id <= 0) {
+      return errorResponse('Невалиден ID на артикл.', 400);
+    }
+
+    const existing = await context.env.DB.prepare(
+      'SELECT id, parent_sku, slika_kod FROM products WHERE id = ?'
+    )
+      .bind(id)
+      .first<{ id: number; parent_sku: string; slika_kod: string }>();
+
+    if (!existing) {
+      return errorResponse('Артиклот не е пронајден.', 404);
+    }
+
+    await context.env.DB.prepare('DELETE FROM products WHERE id = ?')
+      .bind(id)
+      .run();
+
+    // Recalculate broj_varijanti / ima_varijanti for any remaining siblings sharing parent_sku
+    if (existing.parent_sku) {
+      const remRow = await context.env.DB.prepare(
+        'SELECT COUNT(*) AS cnt FROM products WHERE parent_sku = ?'
+      )
+        .bind(existing.parent_sku)
+        .first<{ cnt: number }>();
+      const remCount = Number(remRow?.cnt ?? 0);
+      if (remCount > 0) {
+        await context.env.DB.prepare(
+          'UPDATE products SET broj_varijanti = ?, ima_varijanti = ? WHERE parent_sku = ?'
+        )
+          .bind(remCount, remCount > 1 ? 1 : 0, existing.parent_sku)
+          .run();
+      }
+    }
+
+    // Delete image from R2 if bucket binding is configured
+    if (context.env.IMAGES && existing.slika_kod) {
+      try {
+        await context.env.IMAGES.delete(`${existing.slika_kod}.webp`);
+      } catch (r2Err) {
+        console.warn('Non-fatal R2 delete error:', r2Err);
+      }
+    }
+
+    return jsonResponse(
+      {
+        ok: true,
+        deletedId: id,
+        deletedSlikaKod: existing.slika_kod,
+      },
+      200,
+      { 'Cache-Control': 'no-store' }
+    );
+  } catch (err) {
+    console.error('DELETE /api/admin/products/:id error:', err);
+    return errorResponse('Грешка при бришење на артиклот.', 500);
   }
 };

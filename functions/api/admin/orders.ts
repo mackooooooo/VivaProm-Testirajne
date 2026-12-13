@@ -1,4 +1,3 @@
-import { requireAdminAuth } from '../_shared/auth';
 import {
   errorResponse,
   jsonResponse,
@@ -6,6 +5,7 @@ import {
   type OrderItemPayload,
   type OrderRow,
 } from '../_shared/types';
+import { requireAdminAuth } from './_auth';
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const authError = await requireAdminAuth(context.request, context.env);

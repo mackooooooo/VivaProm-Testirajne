@@ -1,6 +1,7 @@
 import { BUSINESS_CONFIG } from '../config/business';
 import type {
   AdminProductsResponse,
+  AdminStatsResponse,
   CategoriesResponse,
   CreateOrderResponse,
   GroupedProduct,
@@ -11,6 +12,15 @@ import type {
   ProductsResponse,
   SortOption,
 } from '../types/store';
+
+export class AdminAuthError extends Error {
+  status: number;
+  constructor(message: string, status = 401) {
+    super(message);
+    this.name = 'AdminAuthError';
+    this.status = status;
+  }
+}
 
 export const R2_PUBLIC_URL = (
   (import.meta.env.VITE_R2_PUBLIC_URL as string | undefined) || ''
@@ -72,12 +82,16 @@ export function buildViberOrderUrl(params: {
   return `viber://chat?number=${encodeURIComponent(phoneNum)}&text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
-async function parseJsonOrThrow<T>(res: Response): Promise<T> {
+async function parseJsonOrThrow<T>(res: Response, isAdminProtected = false): Promise<T> {
   const data = (await res.json().catch(() => null)) as
     | (T & { error?: string })
     | null;
   if (!res.ok) {
-    throw new Error(data?.error || `Серверска грешка (${res.status})`);
+    const msg = data?.error || `Серверска грешка (${res.status})`;
+    if (isAdminProtected && res.status === 401) {
+      throw new AdminAuthError(msg, 401);
+    }
+    throw new Error(msg);
   }
   if (!data) {
     throw new Error('Празен одговор од серверот.');
@@ -159,6 +173,13 @@ export async function adminLogin(
   return parseJsonOrThrow<{ ok: true; token: string }>(res);
 }
 
+export async function fetchAdminStats(token: string): Promise<AdminStatsResponse> {
+  const res = await fetch('/api/admin/stats', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseJsonOrThrow<AdminStatsResponse>(res, true);
+}
+
 export async function fetchAdminOrders(
   token: string,
   status?: string
@@ -167,7 +188,7 @@ export async function fetchAdminOrders(
   const res = await fetch(`/api/admin/orders${qs}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return parseJsonOrThrow<{ ok: true; orders: OrderRecord[] }>(res);
+  return parseJsonOrThrow<{ ok: true; orders: OrderRecord[] }>(res, true);
 }
 
 export async function updateAdminOrderStatus(
@@ -183,7 +204,7 @@ export async function updateAdminOrderStatus(
     },
     body: JSON.stringify({ status }),
   });
-  return parseJsonOrThrow<{ ok: true; order: OrderRecord }>(res);
+  return parseJsonOrThrow<{ ok: true; order: OrderRecord }>(res, true);
 }
 
 export async function deleteAdminOrder(
@@ -194,7 +215,7 @@ export async function deleteAdminOrder(
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return parseJsonOrThrow<{ ok: true; deletedId: number }>(res);
+  return parseJsonOrThrow<{ ok: true; deletedId: number }>(res, true);
 }
 
 export async function fetchAdminProducts(
@@ -202,8 +223,9 @@ export async function fetchAdminProducts(
   params: {
     q?: string;
     kategorija?: string;
-    flagged?: boolean;
-    status?: 'all' | 'active' | 'inactive';
+    podkategorija?: string;
+    pod_podkategorija?: string;
+    status?: 'all' | 'active' | 'inactive' | 'flagged';
     page?: number;
     limit?: number;
   }
@@ -211,7 +233,8 @@ export async function fetchAdminProducts(
   const search = new URLSearchParams();
   if (params.q?.trim()) search.set('q', params.q.trim());
   if (params.kategorija) search.set('kategorija', params.kategorija);
-  if (params.flagged) search.set('flagged', '1');
+  if (params.podkategorija) search.set('podkategorija', params.podkategorija);
+  if (params.pod_podkategorija) search.set('pod_podkategorija', params.pod_podkategorija);
   if (params.status && params.status !== 'all') search.set('status', params.status);
   if (params.page && params.page > 1) search.set('page', String(params.page));
   if (params.limit) search.set('limit', String(params.limit));
@@ -220,7 +243,7 @@ export async function fetchAdminProducts(
   const res = await fetch(`/api/admin/products${qs ? `?${qs}` : ''}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return parseJsonOrThrow<AdminProductsResponse>(res);
+  return parseJsonOrThrow<AdminProductsResponse>(res, true);
 }
 
 export async function updateAdminProduct(
@@ -231,10 +254,13 @@ export async function updateAdminProduct(
       Product,
       | 'prodcenad'
       | 'naziv_mk'
+      | 'parent_naziv'
       | 'aktiven'
       | 'kategorija'
       | 'podkategorija'
       | 'pod_podkategorija'
+      | 'varijanta_tip'
+      | 'varijanta_vrednost'
       | 'sifra'
       | 'data_flag'
     >
@@ -248,7 +274,7 @@ export async function updateAdminProduct(
     },
     body: JSON.stringify(patch),
   });
-  return parseJsonOrThrow<{ ok: true; product: Product }>(res);
+  return parseJsonOrThrow<{ ok: true; product: Product }>(res, true);
 }
 
 export async function createAdminProduct(
@@ -261,6 +287,9 @@ export async function createAdminProduct(
     podkategorija: string;
     pod_podkategorija: string;
     aktiven?: number;
+    parent_sku?: string;
+    varijanta_tip?: string;
+    varijanta_vrednost?: string;
   }
 ): Promise<{ ok: true; product: Product }> {
   const res = await fetch('/api/admin/products', {
@@ -271,7 +300,21 @@ export async function createAdminProduct(
     },
     body: JSON.stringify(payload),
   });
-  return parseJsonOrThrow<{ ok: true; product: Product }>(res);
+  return parseJsonOrThrow<{ ok: true; product: Product }>(res, true);
+}
+
+export async function deleteAdminProduct(
+  token: string,
+  productId: number
+): Promise<{ ok: true; deletedId: number; deletedSlikaKod: string }> {
+  const res = await fetch(`/api/admin/products/${productId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseJsonOrThrow<{ ok: true; deletedId: number; deletedSlikaKod: string }>(
+    res,
+    true
+  );
 }
 
 export async function uploadAdminProductImage(
@@ -288,5 +331,5 @@ export async function uploadAdminProductImage(
     headers: { Authorization: `Bearer ${token}` },
     body: form,
   });
-  return parseJsonOrThrow<{ ok: true; key: string; url: string }>(res);
+  return parseJsonOrThrow<{ ok: true; key: string; url: string }>(res, true);
 }

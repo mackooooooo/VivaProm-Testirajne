@@ -2,8 +2,12 @@ import { errorResponse, type Env } from '../_shared/types';
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   try {
+    if (!context.env.IMAGES) {
+      return new Response('Not found', { status: 404 });
+    }
+
     const rawName = String(context.params.filename || '').trim();
-    if (!rawName || !/^[a-zA-Z0-9._-]+$/.test(rawName) || rawName.includes('..')) {
+    if (!rawName || !/^[A-Za-z0-9_.-]+$/.test(rawName) || rawName.includes('..')) {
       return errorResponse('Невалидно име на слика.', 400);
     }
 
@@ -17,7 +21,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     if (!headers.has('Content-Type')) {
       headers.set('Content-Type', 'image/webp');
     }
-    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    headers.set('Cache-Control', 'public, max-age=3600, must-revalidate');
     headers.set('ETag', obj.httpEtag);
 
     return new Response(obj.body, { status: 200, headers });
