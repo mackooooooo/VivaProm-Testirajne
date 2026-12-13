@@ -239,20 +239,57 @@ export function buildOrderConfirmationEmailHtml(
 </html>`;
 }
 
-async function sendCustomerOrderEmail(
+async function sendViaGmailWebhook(
   env: Env,
-  params: OrderNotificationParams
+  toEmail: string,
+  subject: string,
+  html: string
+): Promise<boolean> {
+  const webhookUrl = env.GMAIL_WEBHOOK_URL?.trim();
+  const webhookSecret = env.GMAIL_WEBHOOK_SECRET?.trim();
+  if (!webhookUrl || !webhookSecret) {
+    return false;
+  }
+
+  const res = await fetch(webhookUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    redirect: 'follow',
+    body: JSON.stringify({
+      secret: webhookSecret,
+      to: toEmail,
+      fromName: 'ВИВА ПРОМ',
+      subject,
+      html,
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    console.error('Gmail mailer webhook HTTP error:', res.status, errBody.slice(0, 300));
+    return false;
+  }
+
+  const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+  if (!data?.ok) {
+    console.error('Gmail mailer webhook error:', data?.error || 'unknown');
+    return false;
+  }
+  return true;
+}
+
+async function sendViaResend(
+  env: Env,
+  toEmail: string,
+  subject: string,
+  html: string
 ): Promise<boolean> {
   const apiKey = env.RESEND_API_KEY?.trim();
-  const toEmail = params.customer_email?.trim();
-  if (!apiKey || !toEmail) {
+  if (!apiKey) {
     return false;
   }
 
   const from = env.EMAIL_FROM?.trim() || 'ВИВА ПРОМ <onboarding@resend.dev>';
-  const html = buildOrderConfirmationEmailHtml(params, env.SITE_URL);
-  const subject = `Потврда за нарачка #${params.orderId} — ВИВА ПРОМ`;
-
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -273,6 +310,40 @@ async function sendCustomerOrderEmail(
     return false;
   }
   return true;
+}
+
+async function sendCustomerOrderEmail(
+  env: Env,
+  params: OrderNotificationParams
+): Promise<boolean> {
+  const toEmail = params.customer_email?.trim();
+  if (!toEmail) {
+    return false;
+  }
+
+  const html = buildOrderConfirmationEmailHtml(params, env.SITE_URL);
+  const subject = `Потврда за нарачка #${params.orderId} — ВИВА ПРОМ`;
+  const from = env.EMAIL_FROM?.trim() || 'ВИВА ПРОМ <onboarding@resend.dev>';
+  const isResendSandbox = from.toLowerCase().includes('@resend.dev');
+
+  // 1. If a verified custom domain is configured in Resend, prefer Resend first.
+  if (!isResendSandbox && env.RESEND_API_KEY?.trim()) {
+    const sent = await sendViaResend(env, toEmail, subject, html);
+    if (sent) return true;
+  }
+
+  // 2. Use Gmail Apps Script mailer (sends to ANY customer email address with $0/mo, no domain needed).
+  if (env.GMAIL_WEBHOOK_URL?.trim() && env.GMAIL_WEBHOOK_SECRET?.trim()) {
+    const sent = await sendViaGmailWebhook(env, toEmail, subject, html);
+    if (sent) return true;
+  }
+
+  // 3. Fallback to Resend (works for owner testing email in sandbox mode).
+  if (env.RESEND_API_KEY?.trim()) {
+    return sendViaResend(env, toEmail, subject, html);
+  }
+
+  return false;
 }
 
 async function sendOwnerOrderTelegram(

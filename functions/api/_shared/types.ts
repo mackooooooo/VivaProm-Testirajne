@@ -6,6 +6,8 @@ export interface Env {
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   OWNER_EMAIL?: string;
+  GMAIL_WEBHOOK_URL?: string;
+  GMAIL_WEBHOOK_SECRET?: string;
   SITE_URL?: string;
   VIBER_BOT_TOKEN?: string;
   VIBER_ADMIN_ID?: string;
