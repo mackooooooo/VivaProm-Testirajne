@@ -9,4 +9,7 @@ coverage/
 .dev.vars
 .wrangler/
 scripts/sql-batches/
+product_images/
+__pycache__/
+*.pyc
 
