@@ -122,11 +122,16 @@ def upload_one_wrangler(bucket: str, key: str, filepath: str, local: bool) -> tu
             "--local" if local else "--remote",
         ]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        env = os.environ.copy()
+        env["WRANGLER_HIDE_BANNER"] = "true"
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
         if proc.returncode == 0:
             return True, "OK"
-        err = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
-        return False, err[:200]
+        raw_err = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
+        # Surface the actual [ERROR] line when present instead of warning headers
+        err_lines = [ln.strip() for ln in raw_err.splitlines() if "ERROR" in ln.upper()]
+        err = " | ".join(err_lines) if err_lines else raw_err[-240:]
+        return False, err[:240]
     except Exception as e:
         return False, str(e)[:200]
 
@@ -167,12 +172,16 @@ def main():
             continue
         pending.append((fname, fpath, fsize))
 
+    already_count = len(webp_files) - len(pending)
+    total_pending = len(pending)
     if args.limit > 0:
         pending = pending[: args.limit]
 
+    limit_note = f" (capped to {len(pending)} by --limit)" if args.limit > 0 and total_pending > len(pending) else ""
     print(
         f"Found {len(webp_files)} total .webp files in {args.dir}/ "
-        f"({len(webp_files) - len(pending)} skipped/already uploaded, {len(pending)} queued for upload)."
+        f"({already_count} already uploaded, {total_pending} pending{limit_note}).",
+        flush=True,
     )
 
     if args.dry_run or not pending:
