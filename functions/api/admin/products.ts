@@ -125,17 +125,18 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     dataBindings.push(limit, offset);
 
     const rows = await context.env.DB.prepare(
-      `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
-              varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
-              naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-              pod_podkategorija, data_flag, aktiven
-       FROM products
+      `SELECT p.id, p.parent_sku, p.parent_naziv, p.ima_varijanti, p.broj_varijanti,
+              p.varijanta_tip, p.varijanta_vrednost, p.sifra, p.slika_kod, p.image_filename,
+              p.naziv_mk, p.naz_mat_original, p.prodcenad, p.kategorija, p.podkategorija,
+              p.pod_podkategorija, p.data_flag, p.aktiven,
+              (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1) AS fallback_slika_kod
+       FROM products p
        ${whereSql}
        ${orderSql}
        LIMIT ? OFFSET ?`
     )
       .bind(...dataBindings)
-      .all<ProductRow>();
+      .all<ProductRow & { fallback_slika_kod?: string }>();
 
     return jsonResponse(
       {

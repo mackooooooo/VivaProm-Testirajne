@@ -7,6 +7,7 @@ binding = "DB"
 database_name = "vivaprom-db"
 database_id = "ebf3cceb-1454-44c8-9ca6-20b367e05bbf"
 
-[[r2_buckets]]
-binding = "IMAGES"
-bucket_name = "vivaprom-images"
+# Uncomment once Cloudflare R2 is enabled on your Cloudflare account:
+# [[r2_buckets]]
+# binding = "IMAGES"
+# bucket_name = "vivaprom-images"

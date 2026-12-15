@@ -365,6 +365,7 @@ export function CartDrawer() {
                         <div className="w-14 h-14 rounded-md overflow-hidden border border-[#262320] shrink-0">
                           <ProductImage
                             slikaKod={product.slika_kod}
+                            fallbackSlikaKod={product.fallback_slika_kod}
                             sifra={product.sifra}
                             alt={product.naziv_mk}
                             kategorija={product.kategorija}

@@ -58,6 +58,7 @@ export interface GroupedProduct {
   max_price: number;
   default_sifra: string;
   default_slika_kod: string;
+  primary_slika_kod?: string;
   kategorija: string;
   podkategorija: string;
   pod_podkategorija: string;

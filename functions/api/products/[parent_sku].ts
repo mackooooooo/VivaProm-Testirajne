@@ -55,7 +55,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       return errorResponse('Артиклот не е пронајден.', 404);
     }
 
-    const first = rows[0];
+    const first = rows.reduce((minRow, r) => (r.id < minRow.id ? r : minRow), rows[0]);
     const variants: ProductVariant[] = sortVariantsNaturally(
       rows.map((r) => ({
         id: r.id,
@@ -88,6 +88,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       max_price: maxPrice,
       default_sifra: variants[0]?.sifra ?? first.sifra,
       default_slika_kod: variants[0]?.slika_kod ?? first.slika_kod,
+      primary_slika_kod: first.slika_kod,
       kategorija: first.kategorija,
       podkategorija: first.podkategorija,
       pod_podkategorija: first.pod_podkategorija,

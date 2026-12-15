@@ -111,6 +111,7 @@ export function ProductDetailModal({
             <div className="sm:col-span-5 aspect-square rounded-lg overflow-hidden border border-[#262320] bg-[#0F0D0B]">
               <ProductImage
                 slikaKod={activeVariant.slika_kod}
+                fallbackSlikaKod={group.primary_slika_kod || group.default_slika_kod}
                 sifra={activeVariant.sifra}
                 alt={activeVariant.naziv_mk}
                 kategorija={group.kategorija}

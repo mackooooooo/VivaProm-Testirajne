@@ -25,8 +25,11 @@ export class AdminAuthError extends Error {
   }
 }
 
+export const DEFAULT_MEDIA_CDN_URL = 'https://vivaprom-images.pages.dev';
+
 export const R2_PUBLIC_URL = (
-  (import.meta.env.VITE_R2_PUBLIC_URL as string | undefined) || ''
+  (import.meta.env.VITE_R2_PUBLIC_URL as string | undefined) ||
+  DEFAULT_MEDIA_CDN_URL
 )
   .trim()
   .replace(/\/+$/, '');

@@ -200,9 +200,14 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     const qLower = q.toLowerCase();
 
     const items: GroupedProduct[] = parents.map((p) => {
-      const sortedVariants = sortVariantsNaturally(
-        variantsByParent.get(p.parent_sku) ?? []
-      );
+      const rawVariants = variantsByParent.get(p.parent_sku) ?? [];
+      let primaryVariant = rawVariants[0];
+      for (const v of rawVariants) {
+        if (primaryVariant && v.id < primaryVariant.id) {
+          primaryVariant = v;
+        }
+      }
+      const sortedVariants = sortVariantsNaturally(rawVariants);
       const posPrices = sortedVariants
         .map((v) => v.prodcenad)
         .filter((pr) => pr > 0);
@@ -235,6 +240,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         max_price: maxPrice,
         default_sifra: matchedVariant?.sifra ?? '',
         default_slika_kod: matchedVariant?.slika_kod ?? '',
+        primary_slika_kod: primaryVariant?.slika_kod ?? matchedVariant?.slika_kod ?? '',
         kategorija: p.kategorija,
         podkategorija: p.podkategorija,
         pod_podkategorija: p.pod_podkategorija,

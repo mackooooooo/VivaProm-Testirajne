@@ -1421,6 +1421,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                               <div className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
                                 <ProductImage
                                   slikaKod={product.slika_kod}
+                                  fallbackSlikaKod={product.fallback_slika_kod}
                                   sifra={product.sifra}
                                   alt={product.naziv_mk}
                                   kategorija={product.kategorija}

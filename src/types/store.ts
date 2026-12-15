@@ -8,6 +8,7 @@ export interface Product {
   varijanta_vrednost?: string;
   sifra: string;
   slika_kod: string;
+  fallback_slika_kod?: string;
   image_filename: string;
   naziv_mk: string;
   naz_mat_original: string;
@@ -23,6 +24,7 @@ export interface ProductVariant {
   id: number;
   sifra: string;
   slika_kod: string;
+  fallback_slika_kod?: string;
   image_filename: string;
   varijanta_vrednost: string;
   naziv_mk: string;
@@ -39,6 +41,7 @@ export interface GroupedProduct {
   max_price: number;
   default_sifra: string;
   default_slika_kod: string;
+  primary_slika_kod?: string;
   kategorija: string;
   podkategorija: string;
   pod_podkategorija: string;
@@ -59,6 +62,7 @@ export function variantToProduct(
     varijanta_vrednost: variant.varijanta_vrednost,
     sifra: variant.sifra,
     slika_kod: variant.slika_kod,
+    fallback_slika_kod: group.primary_slika_kod || group.default_slika_kod,
     image_filename: variant.image_filename,
     naziv_mk: variant.naziv_mk,
     naz_mat_original: '',

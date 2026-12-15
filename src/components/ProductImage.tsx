@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { getProductImageUrl } from '../services/api';
+import { useEffect, useMemo, useState } from 'react';
+import { getProductImageUrl, R2_PUBLIC_URL } from '../services/api';
 
 interface ProductImageProps {
   slikaKod: string;
+  fallbackSlikaKod?: string;
   sifra: string;
   alt: string;
   kategorija?: string;
@@ -13,6 +14,7 @@ interface ProductImageProps {
 
 export function ProductImage({
   slikaKod,
+  fallbackSlikaKod,
   sifra,
   alt,
   kategorija,
@@ -20,15 +22,40 @@ export function ProductImage({
   cacheBust,
   compact = false,
 }: ProductImageProps) {
-  const [failed, setFailed] = useState(false);
+  const candidates = useMemo(() => {
+    const urls: string[] = [];
+    const seen = new Set<string>();
+    const add = (url: string) => {
+      if (url && !seen.has(url)) {
+        seen.add(url);
+        urls.push(url);
+      }
+    };
+
+    if (slikaKod) {
+      // Fresh admin uploads with cacheBust check local/R2 /api/images first
+      if (cacheBust && R2_PUBLIC_URL) {
+        add(`/api/images/${encodeURIComponent(slikaKod)}.webp?v=${cacheBust}`);
+      }
+      add(getProductImageUrl(slikaKod, cacheBust));
+    }
+
+    if (fallbackSlikaKod && fallbackSlikaKod !== slikaKod) {
+      add(getProductImageUrl(fallbackSlikaKod, cacheBust));
+    }
+
+    return urls;
+  }, [slikaKod, fallbackSlikaKod, cacheBust]);
+
+  const [attemptIdx, setAttemptIdx] = useState(0);
 
   useEffect(() => {
-    setFailed(false);
-  }, [slikaKod, cacheBust]);
+    setAttemptIdx(0);
+  }, [slikaKod, fallbackSlikaKod, cacheBust]);
 
-  const src = getProductImageUrl(slikaKod, cacheBust);
+  const activeSrc = candidates[attemptIdx];
 
-  if (failed) {
+  if (!activeSrc) {
     const isOwn = kategorija === 'Наши производи';
     return (
       <div
@@ -82,12 +109,12 @@ export function ProductImage({
 
   return (
     <img
-      src={src}
+      src={activeSrc}
       alt={alt}
       loading="lazy"
       decoding="async"
-      onError={() => setFailed(true)}
-      className={`object-contain bg-[#12100E] ${className}`}
+      onError={() => setAttemptIdx((prev) => prev + 1)}
+      className={`object-contain bg-white ${compact ? 'p-1' : 'p-2.5'} ${className}`}
     />
   );
 }

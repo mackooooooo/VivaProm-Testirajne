@@ -126,6 +126,7 @@ function GroupedProductCard({
         >
           <ProductImage
             slikaKod={activeVariant.slika_kod}
+            fallbackSlikaKod={group.primary_slika_kod || group.default_slika_kod}
             sifra={activeVariant.sifra}
             alt={group.parent_naziv}
             kategorija={group.kategorija}
