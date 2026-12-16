@@ -6,6 +6,9 @@ import type {
   CreateOrderResponse,
   CreateQuoteResponse,
   GroupedProduct,
+  ImageReviewFilter,
+  ImageReviewResponse,
+  ImageReviewStatus,
   OrderItem,
   OrderRecord,
   OrderStatus,
@@ -443,4 +446,59 @@ export async function deleteAdminQuote(
     headers: { Authorization: `Bearer ${token}` },
   });
   return parseJsonOrThrow<{ ok: true; deletedId: number }>(res, true);
+}
+
+export async function fetchAdminImageReview(
+  token: string,
+  params: {
+    filter?: ImageReviewFilter;
+    q?: string;
+    kategorija?: string;
+    podkategorija?: string;
+    page?: number;
+    limit?: number;
+  }
+): Promise<ImageReviewResponse> {
+  const search = new URLSearchParams();
+  if (params.filter) search.set('filter', params.filter);
+  if (params.q?.trim()) search.set('q', params.q.trim());
+  if (params.kategorija) search.set('kategorija', params.kategorija);
+  if (params.podkategorija) search.set('podkategorija', params.podkategorija);
+  if (params.page && params.page > 1) search.set('page', String(params.page));
+  if (params.limit) search.set('limit', String(params.limit));
+
+  const qs = search.toString();
+  const res = await fetch(`/api/admin/image-review${qs ? `?${qs}` : ''}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseJsonOrThrow<ImageReviewResponse>(res, true);
+}
+
+export async function updateAdminImageStatus(
+  token: string,
+  parentSku: string,
+  imageStatus: ImageReviewStatus
+): Promise<{
+  ok: true;
+  parent_sku: string;
+  image_status: ImageReviewStatus;
+  updatedRows: number;
+}> {
+  const res = await fetch('/api/admin/image-review', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      parent_sku: parentSku,
+      image_status: imageStatus,
+    }),
+  });
+  return parseJsonOrThrow<{
+    ok: true;
+    parent_sku: string;
+    image_status: ImageReviewStatus;
+    updatedRows: number;
+  }>(res, true);
 }

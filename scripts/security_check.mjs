@@ -83,6 +83,12 @@ async function run() {
       body: JSON.stringify({ sifra: 'X', naziv_mk: 'X', prodcenad: 1, kategorija: 'A', podkategorija: 'B', pod_podkategorija: 'C' }),
     });
     const r4 = await req('/api/admin/upload-image', { method: 'POST', body: new Uint8Array([1, 2, 3]) });
+    const r5 = await req('/api/admin/image-review');
+    const r6 = await req('/api/admin/image-review', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parent_sku: '4840', image_status: 'verified' }),
+    });
     const rForged = await req('/api/admin/orders', {
       headers: { Authorization: 'Bearer eyJzdWIiOiJhZG1pbiIsImV4cCI6OTk5OTk5OTk5OX0.fakesignature' },
     });
@@ -90,13 +96,15 @@ async function run() {
     assert.equal(r2.status, 401);
     assert.equal(r3.status, 401);
     assert.equal(r4.status, 401);
+    assert.equal(r5.status, 401);
+    assert.equal(r6.status, 401);
     assert.equal(rForged.status, 401);
 
     const imgTrav = await req('/api/images/..%2Fsecret.webp');
     const imgSvg = await req('/api/images/evil.svg');
     assert.equal(imgTrav.status, 400);
     assert.equal(imgSvg.status, 400);
-    return 'All 5 unauth/forged admin calls -> 401; traversal & non-webp image -> 400';
+    return 'All 7 unauth/forged admin calls (incl. image-review) -> 401; traversal & non-webp image -> 400';
   });
 
   // Login as admin (clean test IP) for authenticated checks

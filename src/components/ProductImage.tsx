@@ -38,21 +38,27 @@ export function ProductImage({
 
     if (slikaKod) {
       const safeKod = encodeURIComponent(slikaKod);
-      // Admin-uploaded images stored in D1/R2 take top priority via /api/images
+      // 1. Admin-uploaded image on this exact SKU takes highest priority
       const customVersion = cacheBust ? String(cacheBust) : customImageAt;
       if (customVersion) {
         add(`/api/images/${safeKod}.webp?v=${encodeURIComponent(customVersion)}`);
       }
+    }
+
+    // 2. Admin-uploaded image on the parent primary SKU overrides old CDN images of sibling variants
+    if (fallbackSlikaKod && fallbackSlikaKod !== slikaKod && fallbackCustomImageAt) {
+      const safeFallback = encodeURIComponent(fallbackSlikaKod);
+      add(
+        `/api/images/${safeFallback}.webp?v=${encodeURIComponent(fallbackCustomImageAt)}`
+      );
+    }
+
+    // 3. Static CDN images (own SKU, then parent primary SKU fallback)
+    if (slikaKod) {
       add(getProductImageUrl(slikaKod, cacheBust));
     }
 
     if (fallbackSlikaKod && fallbackSlikaKod !== slikaKod) {
-      const safeFallback = encodeURIComponent(fallbackSlikaKod);
-      if (fallbackCustomImageAt) {
-        add(
-          `/api/images/${safeFallback}.webp?v=${encodeURIComponent(fallbackCustomImageAt)}`
-        );
-      }
       add(getProductImageUrl(fallbackSlikaKod, cacheBust));
     }
 

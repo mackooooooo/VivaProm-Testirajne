@@ -6,7 +6,13 @@ interface ProductStatsRow {
   totalSkus: number;
   activeSkus: number;
   flaggedCount: number;
-  imageReviewCount: number;
+}
+
+interface ImageStatsRow {
+  missingImagesCount: number;
+  uncertainImagesCount: number;
+  universalImagesCount: number;
+  verifiedImagesCount: number;
 }
 
 interface OrderStatsRow {
@@ -24,16 +30,24 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   if (authError) return authError;
 
   try {
-    const [prodStats, orderStats, quoteStats] = await Promise.all([
+    const [prodStats, imageStats, orderStats, quoteStats] = await Promise.all([
       context.env.DB.prepare(
         `SELECT
            COUNT(DISTINCT parent_sku) AS totalArticles,
            COUNT(*) AS totalSkus,
            COALESCE(SUM(CASE WHEN aktiven = 1 THEN 1 ELSE 0 END), 0) AS activeSkus,
-           COALESCE(SUM(CASE WHEN data_flag IS NOT NULL AND TRIM(data_flag) != '' THEN 1 ELSE 0 END), 0) AS flaggedCount,
-           COALESCE(SUM(CASE WHEN image_status IN ('universal', 'missing') THEN 1 ELSE 0 END), 0) AS imageReviewCount
+           COALESCE(SUM(CASE WHEN data_flag IS NOT NULL AND TRIM(data_flag) != '' THEN 1 ELSE 0 END), 0) AS flaggedCount
          FROM products`
       ).first<ProductStatsRow>(),
+      context.env.DB.prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN p.image_status = 'missing' THEN 1 ELSE 0 END), 0) AS missingImagesCount,
+           COALESCE(SUM(CASE WHEN p.image_status = 'uncertain' THEN 1 ELSE 0 END), 0) AS uncertainImagesCount,
+           COALESCE(SUM(CASE WHEN p.image_status = 'universal' THEN 1 ELSE 0 END), 0) AS universalImagesCount,
+           COALESCE(SUM(CASE WHEN p.image_status = 'verified' THEN 1 ELSE 0 END), 0) AS verifiedImagesCount
+         FROM (SELECT MIN(id) AS first_id FROM products GROUP BY parent_sku) g
+         JOIN products p ON p.id = g.first_id`
+      ).first<ImageStatsRow>(),
       context.env.DB.prepare(
         `SELECT
            COUNT(*) AS totalOrders,
@@ -50,6 +64,11 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         .catch(() => ({ totalQuotes: 0, newQuotes: 0 })),
     ]);
 
+    const missingImagesCount = Number(imageStats?.missingImagesCount ?? 0);
+    const uncertainImagesCount = Number(imageStats?.uncertainImagesCount ?? 0);
+    const universalImagesCount = Number(imageStats?.universalImagesCount ?? 0);
+    const verifiedImagesCount = Number(imageStats?.verifiedImagesCount ?? 0);
+
     return jsonResponse(
       {
         ok: true,
@@ -57,7 +76,12 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         totalSkus: Number(prodStats?.totalSkus ?? 0),
         activeSkus: Number(prodStats?.activeSkus ?? 0),
         flaggedCount: Number(prodStats?.flaggedCount ?? 0),
-        imageReviewCount: Number(prodStats?.imageReviewCount ?? 0),
+        imageReviewCount:
+          missingImagesCount + uncertainImagesCount + universalImagesCount,
+        missingImagesCount,
+        uncertainImagesCount,
+        universalImagesCount,
+        verifiedImagesCount,
         totalOrders: Number(orderStats?.totalOrders ?? 0),
         newOrders: Number(orderStats?.newOrders ?? 0),
         totalQuotes: Number(quoteStats?.totalQuotes ?? 0),

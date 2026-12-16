@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  ShieldAlert,
   ShoppingBag,
   Trash2,
   X,
@@ -59,6 +60,7 @@ import {
   formatMkdAmount,
 } from '../utils/storeLogic';
 import { ProductImage } from './ProductImage';
+import { AdminImageReview } from './AdminImageReview';
 
 function safeTelHref(phone: string): string {
   return `tel:${String(phone || '').replace(/[^\d+]/g, '')}`;
@@ -97,7 +99,9 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'products' | 'orders' | 'quotes'>('products');
+  const [activeTab, setActiveTab] = useState<
+    'products' | 'image-review' | 'orders' | 'quotes'
+  >('products');
   const [categories, setCategories] = useState<MainCategoryNode[]>([]);
   const [stats, setStats] = useState<AdminStatsResponse | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
@@ -303,7 +307,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       loadOrders();
     } else if (activeTab === 'quotes') {
       loadQuotes();
-    } else {
+    } else if (activeTab === 'products') {
       loadProducts();
     }
   }, [token, activeTab, loadOrders, loadQuotes, loadProducts]);
@@ -462,10 +466,11 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
           p.slika_kod === product.slika_kod
             ? { ...p, custom_image_at: versionTs, image_status: 'verified' }
             : p.fallback_slika_kod === product.slika_kod
-              ? { ...p, fallback_custom_image_at: versionTs }
+              ? { ...p, fallback_custom_image_at: versionTs, image_status: 'verified' }
               : p
         )
       );
+      loadStats();
       flashProductToast(
         `Сликата ${uploaded.key} е успешно прикачена!`
       );
@@ -618,26 +623,26 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     >
       {/* Top Bar (Deep Navy #1B365D) */}
       <header className="sticky top-0 z-30 bg-[#1B365D] text-white shadow-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 min-h-16 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <span className="w-9 h-9 rounded-lg bg-[#2563EB] flex items-center justify-center shrink-0">
               <Hammer className="w-4 h-4 text-white stroke-[2.4]" aria-hidden="true" />
             </span>
-            <div>
-              <div className="font-display text-lg font-bold uppercase tracking-wide leading-none">
+            <div className="min-w-0">
+              <div className="font-display text-base sm:text-lg font-bold uppercase tracking-wide leading-tight truncate">
                 ВИВА ПРОМ · АДМИН
               </div>
-              <div className="text-[11px] text-blue-200 mt-0.5">
+              <div className="text-[11px] text-blue-200 mt-0.5 truncate">
                 Управување со каталог, цени, слики и нарачки
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onNavigateStore}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Кон продавница</span>
@@ -647,7 +652,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
               type="button"
               data-testid="admin-logout-btn"
               onClick={() => handleLogout()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/35 border border-red-300/30 text-xs font-semibold text-red-100 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/35 border border-red-300/30 text-xs font-semibold text-red-100 transition-colors cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Одјави се</span>
@@ -657,32 +662,54 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
 
         {/* Navigation Tabs */}
         <div className="bg-[#152B4A] border-t border-white/10">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-2 py-2">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center gap-1.5 sm:gap-2 py-2">
             <button
               type="button"
               data-testid="admin-tab-products"
               onClick={() => setActiveTab('products')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 activeTab === 'products'
                   ? 'bg-[#2563EB] text-white shadow-sm'
                   : 'text-blue-100 hover:bg-white/10'
               }`}
             >
-              <Package className="w-4 h-4" aria-hidden="true" />
+              <Package className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Артикли и Слики</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="admin-tab-image-review"
+              onClick={() => setActiveTab('image-review')}
+              className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                activeTab === 'image-review'
+                  ? 'bg-[#2563EB] text-white shadow-sm'
+                  : 'text-blue-100 hover:bg-white/10'
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Проверка на слики</span>
+              {stats && (stats.imageReviewCount ?? 0) > 0 && (
+                <span
+                  data-testid="admin-tab-image-review-badge"
+                  className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#1B365D] text-[11px] font-bold tabular-nums"
+                >
+                  {formatCount(stats.imageReviewCount ?? 0)}
+                </span>
+              )}
             </button>
 
             <button
               type="button"
               data-testid="admin-tab-orders"
               onClick={() => setActiveTab('orders')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 activeTab === 'orders'
                   ? 'bg-[#2563EB] text-white shadow-sm'
                   : 'text-blue-100 hover:bg-white/10'
               }`}
             >
-              <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+              <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Нарачки</span>
               {stats && stats.newOrders > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#1B365D] text-[11px] font-bold tabular-nums">
@@ -695,13 +722,13 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
               type="button"
               data-testid="admin-tab-quotes"
               onClick={() => setActiveTab('quotes')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                 activeTab === 'quotes'
                   ? 'bg-[#2563EB] text-white shadow-sm'
                   : 'text-blue-100 hover:bg-white/10'
               }`}
             >
-              <FileText className="w-4 h-4" aria-hidden="true" />
+              <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Понуди / Листи</span>
               {stats && stats.newQuotes > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#1B365D] text-[11px] font-bold tabular-nums">
@@ -718,7 +745,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
         <section
           aria-label="Статистика"
           data-testid="admin-stats-strip"
-          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5"
+          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5"
         >
           <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
@@ -780,6 +807,26 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
 
           <button
             type="button"
+            data-testid="stat-image-review-card"
+            onClick={() => setActiveTab('image-review')}
+            className="rounded-xl bg-white border border-amber-200 hover:border-amber-500 p-4 shadow-xs text-left transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+              <span>Несигурни слики</span>
+              <ShieldAlert className="w-4 h-4 text-amber-600" />
+            </div>
+            <div
+              data-testid="stat-image-review"
+              className="mt-2 font-display text-2xl font-bold text-amber-600 tabular-nums"
+            >
+              {statsLoading && !stats
+                ? '…'
+                : formatCount(stats?.imageReviewCount ?? 0)}
+            </div>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setActiveTab('products');
               setStatusFilter('flagged');
@@ -800,7 +847,14 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
           </button>
         </section>
 
-        {activeTab === 'orders' ? (
+        {activeTab === 'image-review' ? (
+          <AdminImageReview
+            token={token}
+            categories={categories}
+            onAuthError={handleLogout}
+            onStatsChanged={loadStats}
+          />
+        ) : activeTab === 'orders' ? (
           /* ================= ORDERS TAB ================= */
           <div className="space-y-4">
             <div className="rounded-xl bg-white border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
@@ -1519,6 +1573,15 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                               >
                                 <AlertTriangle className="w-3 h-3 shrink-0 text-red-600" />
                                 <span>Нема слика — прикачи</span>
+                              </div>
+                            )}
+                            {product.image_status === 'uncertain' && !product.custom_image_at && (
+                              <div
+                                data-testid={`img-warn-${product.sifra}`}
+                                className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-orange-50 border border-orange-200 text-[10px] font-semibold text-orange-800"
+                              >
+                                <AlertTriangle className="w-3 h-3 shrink-0 text-orange-600" />
+                                <span>Несигурна слика — провери</span>
                               </div>
                             )}
                             {product.image_status === 'universal' && !product.custom_image_at && (

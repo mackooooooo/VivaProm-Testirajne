@@ -32,6 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_products_parent_naziv ON products (parent_naziv);
 CREATE INDEX IF NOT EXISTS idx_products_aktiven ON products (aktiven);
 CREATE INDEX IF NOT EXISTS idx_products_categories ON products (kategorija, podkategorija, pod_podkategorija);
 CREATE INDEX IF NOT EXISTS idx_products_aktiven_categories ON products (aktiven, kategorija, podkategorija, pod_podkategorija);
+CREATE INDEX IF NOT EXISTS idx_products_image_status ON products (image_status, parent_sku);
 
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -71,7 +71,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     } else if (status === 'flagged' || flaggedLegacy === '1' || flaggedLegacy === 'true') {
       whereClauses.push("data_flag IS NOT NULL AND TRIM(data_flag) != ''");
     } else if (status === 'image_review') {
-      whereClauses.push("image_status IN ('universal', 'missing')");
+      whereClauses.push("image_status IN ('missing', 'uncertain', 'universal')");
     }
 
     if (kategorija) {

@@ -358,10 +358,22 @@ def sql_escape(val: str) -> str:
 def main():
     parser = argparse.ArgumentParser(description="Verify and sanitize Viva Prom product images.")
     parser.add_argument("--apply", action="store_true", help="Apply replacements to product_images/ and write SQL batches")
+    parser.add_argument("--sql-only", action="store_true", help="Write 4-tier image_status SQL using existing sanitized files & verify_images_report.csv without modifying files")
     args = parser.parse_args()
 
     df = pd.read_csv(CSV_PATH, dtype=str).fillna("")
     print(f"Loaded {len(df)} catalog rows ({df['parent_sku'].nunique()} parent articles) from {CSV_PATH}")
+
+    # Load prior remediation actions when running --sql-only so previously visual-replaced items remain 'universal'/'missing'
+    prior_remediated: dict[str, str] = {}
+    if args.sql_only and os.path.exists(REPORT_PATH):
+        with open(REPORT_PATH, "r", encoding="utf-8-sig", newline="") as f:
+            for r in csv.DictReader(f):
+                kod = r.get("slika_kod", "").strip()
+                act = r.get("action", "").strip()
+                if kod and act:
+                    prior_remediated[kod] = act
+        print(f"Loaded {len(prior_remediated)} prior remediation records from {REPORT_PATH}")
 
     # Load crawl provenance from v1 and v3 logs
     provenance: dict[str, dict] = {}
@@ -428,6 +440,17 @@ def main():
                 stats["own_production_" + slika_status[kod]] += 1
             continue
 
+        # If running --sql-only and this item was already remediated to universal/removed, honor that status
+        if args.sql_only and kod in prior_remediated:
+            prior_act = prior_remediated[kod]
+            if prior_act == "removed_bad" or not has_file:
+                slika_status[kod] = "missing"
+                stats["prior_remediated_missing"] += 1
+            else:
+                slika_status[kod] = "universal"
+                stats["prior_remediated_universal"] += 1
+            continue
+
         prov = provenance.get(kod, {})
         mode = prov.get("mode", "unknown")
         score = int(prov.get("score", 0) or 0)
@@ -437,6 +460,10 @@ def main():
 
         # Case 1: Image already came from universal_images/
         if mode in ("universal", "universal_fallback"):
+            if args.sql_only:
+                slika_status[kod] = "universal" if has_file else "missing"
+                stats["kept_universal"] += 1
+                continue
             old_slug = os.path.basename(src_url).replace(".webp", "") if src_url else ""
             needs_refresh = (old_slug in REFRESHED_UNIVERSAL_SLUGS) or (not has_file) or (
                 podpod in PODPOD_FALLBACK_OVERRIDE and old_slug != PODPOD_FALLBACK_OVERRIDE[podpod]
@@ -507,7 +534,7 @@ def main():
             fail_reason = f"unbranded_score4_non_hardware_host:{normalize_host(src_url)}"
 
         # Gate 5: Visual Pillow + NumPy check (corrupt, blank, portrait-fashion skin tone)
-        if not fail_reason:
+        if not fail_reason and not args.sql_only:
             vis_ok, vis_why = visual_pixel_check(img_path, pod, is_trusted)
             if not vis_ok:
                 fail_reason = vis_why
@@ -539,8 +566,14 @@ def main():
                     "old_source_url": src_url, "new_source": "",
                 })
         else:
-            stats["kept_verified_exact"] += 1
-            slika_status[kod] = "verified"
+            # Strict 100%-confident bar: exact factory model code / high-confidence match (score >= 10)
+            # from non-marketplace host. Everything else is flagged 'uncertain' for staff review.
+            if score >= 10 and not is_mixed:
+                stats["kept_verified_exact"] += 1
+                slika_status[kod] = "verified"
+            else:
+                stats["kept_uncertain_exact"] += 1
+                slika_status[kod] = "uncertain"
 
     print("\n=== VERIFICATION SUMMARY ===")
     for k, v in sorted(stats.items()):
@@ -549,16 +582,17 @@ def main():
     for k, v in reason_counts.most_common():
         print(f"  {k:40s}: {v}")
 
-    # Write detailed CSV report
-    with open(REPORT_PATH, "w", encoding="utf-8-sig", newline="") as f:
-        fields = [
-            "slika_kod", "sifra", "naziv_mk", "podkategorija", "pod_podkategorija",
-            "action", "reason", "old_source_url", "new_source",
-        ]
-        w = csv.DictWriter(f, fieldnames=fields)
-        w.writeheader()
-        w.writerows(report_rows)
-    print(f"\nWrote detailed report ({len(report_rows)} remediations) to {REPORT_PATH}")
+    # Write detailed CSV report (preserve existing report during --sql-only)
+    if not args.sql_only:
+        with open(REPORT_PATH, "w", encoding="utf-8-sig", newline="") as f:
+            fields = [
+                "slika_kod", "sifra", "naziv_mk", "podkategorija", "pod_podkategorija",
+                "action", "reason", "old_source_url", "new_source",
+            ]
+            w = csv.DictWriter(f, fieldnames=fields)
+            w.writeheader()
+            w.writerows(report_rows)
+        print(f"\nWrote detailed report ({len(report_rows)} remediations) to {REPORT_PATH}")
 
     # Verify specific known problem items (РАМКА БОРДО / РОЈАЛ / ЕМПОРИУМ / СТАТУС)
     print("\n=== SPOT CHECK: РАМКА (БОРДО / РОЈАЛ / ЕМПОРИУМ / СТАТУС) ===")
@@ -573,28 +607,38 @@ def main():
         else:
             print(f"  [KEPT  -> {st:9s}] {sk:12s} | {sr['naziv_mk']:30s} | {provenance.get(sk, {}).get('source_url', '')[:70]}")
 
-    if args.apply:
+    if args.apply or args.sql_only:
         # Propagate parent image_status to all sibling variants sharing parent_sku for D1 SQL update
         os.makedirs(SQL_OUT_DIR, exist_ok=True)
         parent_status: dict[str, str] = {}
         for _, row in parents.iterrows():
             parent_status[row["parent_sku"].strip()] = slika_status.get(row["slika_kod"].strip(), "missing")
 
-        by_status: dict[str, list[str]] = {"verified": [], "universal": [], "missing": []}
+        by_status: dict[str, list[str]] = {
+            "verified": [],
+            "uncertain": [],
+            "universal": [],
+            "missing": [],
+        }
         for psku, st in parent_status.items():
             by_status.setdefault(st, []).append(psku)
 
         sql_path = os.path.join(SQL_OUT_DIR, "update_image_status.sql")
         lines = ["UPDATE products SET image_status = 'verified';"]
-        for st in ("universal", "missing"):
+        for st in ("uncertain", "universal", "missing"):
             skus = by_status.get(st, [])
             for i in range(0, len(skus), 200):
                 chunk = ", ".join(f"'{sql_escape(s)}'" for s in skus[i : i + 200])
                 lines.append(f"UPDATE products SET image_status = '{st}' WHERE parent_sku IN ({chunk});")
+        # Any product (or sibling variant sharing its parent_sku) with an admin-uploaded photo is 100% verified
+        lines.append(
+            "UPDATE products SET image_status = 'verified' WHERE slika_kod IN (SELECT slika_kod FROM product_images) OR parent_sku IN (SELECT parent_sku FROM products WHERE slika_kod IN (SELECT slika_kod FROM product_images));"
+        )
         with open(sql_path, "w", encoding="utf-8") as sf:
             sf.write("\n".join(lines) + "\n")
         print(f"Wrote D1 image_status update SQL to {sql_path} ({len(lines)} statements)")
         print(f"  verified parents : {len(by_status['verified'])}")
+        print(f"  uncertain parents: {len(by_status['uncertain'])}")
         print(f"  universal parents: {len(by_status['universal'])}")
         print(f"  missing parents  : {len(by_status['missing'])}")
         print(f"Total product_images/*.webp files updated/replaced: {len(replaced_files)}")

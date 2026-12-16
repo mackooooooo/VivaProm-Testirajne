@@ -19,7 +19,7 @@ export interface Product {
   data_flag: string;
   aktiven: number;
   opis_mk?: string;
-  image_status?: 'verified' | 'universal' | 'missing' | string;
+  image_status?: 'verified' | 'uncertain' | 'universal' | 'missing' | string;
   custom_image_at?: string;
   fallback_custom_image_at?: string;
 }
@@ -164,6 +164,57 @@ export interface AdminStatsResponse {
   totalQuotes: number;
   flaggedCount: number;
   imageReviewCount?: number;
+  missingImagesCount?: number;
+  uncertainImagesCount?: number;
+  universalImagesCount?: number;
+  verifiedImagesCount?: number;
+}
+
+export type ImageReviewStatus = 'verified' | 'uncertain' | 'universal' | 'missing';
+
+export type ImageReviewFilter =
+  | 'all_unverified'
+  | 'missing'
+  | 'uncertain'
+  | 'universal'
+  | 'verified';
+
+export interface ImageReviewItem {
+  id: number;
+  parent_sku: string;
+  parent_naziv: string;
+  sifra: string;
+  slika_kod: string;
+  image_filename: string;
+  naziv_mk: string;
+  prodcenad: number;
+  min_price: number;
+  max_price: number;
+  broj_varijanti: number;
+  kategorija: string;
+  podkategorija: string;
+  pod_podkategorija: string;
+  image_status: ImageReviewStatus | string;
+  aktiven: number;
+  custom_image_at?: string;
+}
+
+export interface ImageReviewCounts {
+  totalArticles: number;
+  totalUnverified: number;
+  missing: number;
+  uncertain: number;
+  universal: number;
+  verified: number;
+}
+
+export interface ImageReviewResponse {
+  ok: true;
+  items: ImageReviewItem[];
+  total: number;
+  page: number;
+  totalPages: number;
+  counts: ImageReviewCounts;
 }
 
 export type SortOption = '' | 'price_asc' | 'price_desc' | 'name_asc';

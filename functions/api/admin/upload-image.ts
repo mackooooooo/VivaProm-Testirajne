@@ -90,9 +90,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       });
 
       await context.env.DB.prepare(
-        "UPDATE products SET image_status = 'verified' WHERE slika_kod = ?"
+        `UPDATE products
+         SET image_status = 'verified'
+         WHERE slika_kod = ?
+            OR parent_sku = (SELECT parent_sku FROM products WHERE slika_kod = ? LIMIT 1)`
       )
-        .bind(slikaKod)
+        .bind(slikaKod, slikaKod)
         .run()
         .catch(() => null);
 
@@ -139,9 +142,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       .run();
 
     await context.env.DB.prepare(
-      "UPDATE products SET image_status = 'verified' WHERE slika_kod = ?"
+      `UPDATE products
+       SET image_status = 'verified'
+       WHERE slika_kod = ?
+          OR parent_sku = (SELECT parent_sku FROM products WHERE slika_kod = ? LIMIT 1)`
     )
-      .bind(slikaKod)
+      .bind(slikaKod, slikaKod)
       .run()
       .catch(() => null);
 
