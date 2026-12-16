@@ -19,7 +19,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
               varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
               naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-              pod_podkategorija, data_flag, aktiven, opis_mk
+              pod_podkategorija, data_flag, aktiven, opis_mk,
+              COALESCE((SELECT pi.updated_at FROM product_images pi WHERE pi.slika_kod = products.slika_kod), '') AS custom_image_at
        FROM products
        WHERE aktiven = 1 AND parent_sku = ?`
     )
@@ -41,7 +42,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
           `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
                   varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
                   naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-                  pod_podkategorija, data_flag, aktiven, opis_mk
+                  pod_podkategorija, data_flag, aktiven, opis_mk,
+                  COALESCE((SELECT pi.updated_at FROM product_images pi WHERE pi.slika_kod = products.slika_kod), '') AS custom_image_at
            FROM products
            WHERE aktiven = 1 AND parent_sku = ?`
         )
@@ -66,6 +68,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         naziv_mk: r.naziv_mk,
         prodcenad: Number(r.prodcenad) || 0,
         opis_mk: r.opis_mk || '',
+        ...(r.custom_image_at ? { custom_image_at: r.custom_image_at } : {}),
       }))
     );
 
@@ -90,6 +93,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       default_sifra: variants[0]?.sifra ?? first.sifra,
       default_slika_kod: variants[0]?.slika_kod ?? first.slika_kod,
       primary_slika_kod: first.slika_kod,
+      ...(first.custom_image_at ? { primary_custom_image_at: first.custom_image_at } : {}),
       kategorija: first.kategorija,
       podkategorija: first.podkategorija,
       pod_podkategorija: first.pod_podkategorija,

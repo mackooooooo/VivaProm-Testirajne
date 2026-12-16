@@ -19,6 +19,8 @@ export interface Product {
   data_flag: string;
   aktiven: number;
   opis_mk?: string;
+  custom_image_at?: string;
+  fallback_custom_image_at?: string;
 }
 
 export interface ProductVariant {
@@ -31,6 +33,7 @@ export interface ProductVariant {
   naziv_mk: string;
   prodcenad: number;
   opis_mk?: string;
+  custom_image_at?: string;
 }
 
 export interface GroupedProduct {
@@ -44,6 +47,7 @@ export interface GroupedProduct {
   default_sifra: string;
   default_slika_kod: string;
   primary_slika_kod?: string;
+  primary_custom_image_at?: string;
   kategorija: string;
   podkategorija: string;
   pod_podkategorija: string;
@@ -76,6 +80,8 @@ export function variantToProduct(
     data_flag: '',
     aktiven: 1,
     opis_mk: variant.opis_mk || group.opis_mk,
+    custom_image_at: variant.custom_image_at,
+    fallback_custom_image_at: group.primary_custom_image_at,
   };
 }
 

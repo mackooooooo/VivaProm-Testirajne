@@ -205,6 +205,8 @@ export function ProductDetailModal({
                 fallbackSlikaKod={
                   effectiveGroup.primary_slika_kod || effectiveGroup.default_slika_kod
                 }
+                customImageAt={activeVariant.custom_image_at}
+                fallbackCustomImageAt={effectiveGroup.primary_custom_image_at}
                 sifra={activeVariant.sifra}
                 alt={activeVariant.naziv_mk}
                 kategorija={effectiveGroup.kategorija}

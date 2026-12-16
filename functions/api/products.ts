@@ -164,7 +164,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     const parentSkus = parents.map((p) => p.parent_sku);
     const placeholders = parentSkus.map(() => '?').join(', ');
     const variantsResult = await context.env.DB.prepare(
-      `SELECT id, parent_sku, sifra, slika_kod, image_filename, varijanta_vrednost, naziv_mk, prodcenad
+      `SELECT id, parent_sku, sifra, slika_kod, image_filename, varijanta_vrednost, naziv_mk, prodcenad,
+              COALESCE((SELECT pi.updated_at FROM product_images pi WHERE pi.slika_kod = products.slika_kod), '') AS custom_image_at
        FROM products
        WHERE aktiven = 1 AND parent_sku IN (${placeholders})`
     )
@@ -180,6 +181,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
           | 'varijanta_vrednost'
           | 'naziv_mk'
           | 'prodcenad'
+          | 'custom_image_at'
         >
       >();
 
@@ -194,6 +196,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         varijanta_vrednost: row.varijanta_vrednost || '',
         naziv_mk: row.naziv_mk,
         prodcenad: Number(row.prodcenad) || 0,
+        ...(row.custom_image_at ? { custom_image_at: row.custom_image_at } : {}),
       });
       variantsByParent.set(row.parent_sku, list);
     }
@@ -242,6 +245,12 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         default_sifra: matchedVariant?.sifra ?? '',
         default_slika_kod: matchedVariant?.slika_kod ?? '',
         primary_slika_kod: primaryVariant?.slika_kod ?? matchedVariant?.slika_kod ?? '',
+        ...(primaryVariant?.custom_image_at || matchedVariant?.custom_image_at
+          ? {
+              primary_custom_image_at:
+                primaryVariant?.custom_image_at || matchedVariant?.custom_image_at,
+            }
+          : {}),
         kategorija: p.kategorija,
         podkategorija: p.podkategorija,
         pod_podkategorija: p.pod_podkategorija,

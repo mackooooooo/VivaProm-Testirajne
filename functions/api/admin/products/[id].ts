@@ -148,11 +148,14 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     }
 
     const product = await context.env.DB.prepare(
-      `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
-              varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
-              naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-              pod_podkategorija, data_flag, aktiven, opis_mk
-       FROM products WHERE id = ?`
+      `SELECT p.id, p.parent_sku, p.parent_naziv, p.ima_varijanti, p.broj_varijanti,
+              p.varijanta_tip, p.varijanta_vrednost, p.sifra, p.slika_kod, p.image_filename,
+              p.naziv_mk, p.naz_mat_original, p.prodcenad, p.kategorija, p.podkategorija,
+              p.pod_podkategorija, p.data_flag, p.aktiven, p.opis_mk,
+              COALESCE((SELECT pi.updated_at FROM product_images pi WHERE pi.slika_kod = p.slika_kod), '') AS custom_image_at,
+              (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1) AS fallback_slika_kod,
+              COALESCE((SELECT pi2.updated_at FROM product_images pi2 WHERE pi2.slika_kod = (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1)), '') AS fallback_custom_image_at
+       FROM products p WHERE p.id = ?`
     )
       .bind(id)
       .first<ProductRow>();
@@ -220,6 +223,17 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
         )
           .bind(remCount, remCount > 1 ? 1 : 0, existing.parent_sku)
           .run();
+      }
+    }
+
+    // Delete custom image from D1 product_images if present
+    if (existing.slika_kod) {
+      try {
+        await context.env.DB.prepare('DELETE FROM product_images WHERE slika_kod = ?')
+          .bind(existing.slika_kod)
+          .run();
+      } catch (d1ImgErr) {
+        console.warn('Non-fatal D1 product_images delete error:', d1ImgErr);
       }
     }
 

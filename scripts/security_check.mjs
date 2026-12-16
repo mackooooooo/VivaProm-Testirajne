@@ -406,7 +406,7 @@ async function run() {
     });
     assert.equal(rQuoteEvil.status, 400, `Spoofed quote photo expected 400, got ${rQuoteEvil.status}`);
 
-    // 14e: Real WebP magic bytes should pass validation (200 with local R2)
+    // 14e: Real WebP magic bytes should pass validation (200 via D1/R2) AND be served via GET /api/images
     const formGood = new FormData();
     formGood.append('slika_kod', 'SEC-TEST-VALID');
     formGood.append('file', new Blob([validWebpBytes], { type: 'image/webp' }), 'valid.webp');
@@ -416,8 +416,19 @@ async function run() {
       body: formGood,
     });
     assert.equal(rGood.status, 200, `Valid WebP expected 200, got ${rGood.status}: ${rGood.text}`);
+    assert.equal(rGood.json?.ok, true);
 
-    return 'Fake HTML/SVG/traversal/quote-spoof -> all 400; real WebP magic bytes -> 200';
+    const servedRes = await fetch(`${BASE}/api/images/SEC-TEST-VALID.webp`);
+    assert.equal(servedRes.status, 200, `Expected served image 200, got ${servedRes.status}`);
+    assert.equal(servedRes.headers.get('content-type'), 'image/webp');
+    assert.equal(servedRes.headers.get('x-content-type-options'), 'nosniff');
+    const servedBuf = new Uint8Array(await servedRes.arrayBuffer());
+    assert.equal(servedBuf[0], 0x52); // 'R'
+    assert.equal(servedBuf[1], 0x49); // 'I'
+    assert.equal(servedBuf[2], 0x46); // 'F'
+    assert.equal(servedBuf[3], 0x46); // 'F'
+
+    return 'Fake HTML/SVG/traversal/quote-spoof -> all 400; real WebP -> 200 stored & served cleanly';
   });
 
   // 11. Brute-Force Login Lockout (5 fails -> 6th returns 429)

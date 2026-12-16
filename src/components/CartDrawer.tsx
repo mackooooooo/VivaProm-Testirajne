@@ -380,6 +380,8 @@ export function CartDrawer() {
                           <ProductImage
                             slikaKod={product.slika_kod}
                             fallbackSlikaKod={product.fallback_slika_kod}
+                            customImageAt={product.custom_image_at}
+                            fallbackCustomImageAt={product.fallback_custom_image_at}
                             sifra={product.sifra}
                             alt={product.naziv_mk}
                             kategorija={product.kategorija}

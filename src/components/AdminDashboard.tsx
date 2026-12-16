@@ -452,10 +452,20 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
         product.slika_kod,
         webpBlob
       );
+      const versionTs = uploaded.updatedAt || String(Date.now());
       setImageCacheBust((prev) => ({
         ...prev,
         [product.slika_kod]: Date.now(),
       }));
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.slika_kod === product.slika_kod
+            ? { ...p, custom_image_at: versionTs }
+            : p.fallback_slika_kod === product.slika_kod
+              ? { ...p, fallback_custom_image_at: versionTs }
+              : p
+        )
+      );
       flashProductToast(
         `Сликата ${uploaded.key} е успешно прикачена!`
       );
@@ -1430,6 +1440,8 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                                 <ProductImage
                                   slikaKod={product.slika_kod}
                                   fallbackSlikaKod={product.fallback_slika_kod}
+                                  customImageAt={product.custom_image_at}
+                                  fallbackCustomImageAt={product.fallback_custom_image_at}
                                   sifra={product.sifra}
                                   alt={product.naziv_mk}
                                   kategorija={product.kategorija}
@@ -1711,18 +1723,42 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
           categories={categories}
           onClose={() => setNewModalOpen(false)}
           onSubmit={async (values, imageFile) => {
+            // Compress before inserting into D1 so unreadable files fail before creating a row
+            const webpBlob = imageFile
+              ? await compressImageToWebp(imageFile, 800, 0.82)
+              : null;
+
             const res = await createAdminProduct(token, values);
-            if (imageFile && res.product?.slika_kod) {
-              const webpBlob = await compressImageToWebp(imageFile, 800, 0.82);
-              await uploadAdminProductImage(token, res.product.slika_kod, webpBlob);
-              setImageCacheBust((prev) => ({
-                ...prev,
-                [res.product.slika_kod]: Date.now(),
-              }));
+
+            if (webpBlob && res.product?.slika_kod) {
+              try {
+                await uploadAdminProductImage(token, res.product.slika_kod, webpBlob);
+                setImageCacheBust((prev) => ({
+                  ...prev,
+                  [res.product.slika_kod]: Date.now(),
+                }));
+              } catch (uploadErr) {
+                // Close modal so retrying cannot create duplicate SKUs
+                setNewModalOpen(false);
+                const msg = handleApiError(
+                  uploadErr,
+                  'Сликата не можеше да се прикачи.'
+                );
+                flashProductToast(
+                  `Артиклот ${res.product.sifra} е креиран, но сликата не се прикачи (${msg}). Прикачете ја преку копчето „Слика“.`,
+                  'err'
+                );
+                loadProducts();
+                loadStats();
+                return;
+              }
             }
+
             setNewModalOpen(false);
             flashProductToast(
-              `Додаден нов артикл: ${res.product.naziv_mk} (Шифра: ${res.product.sifra}, слика: ${res.product.slika_kod}.webp).`
+              webpBlob
+                ? `Додаден нов артикл со слика: ${res.product.naziv_mk} (Шифра: ${res.product.sifra}).`
+                : `Додаден нов артикл: ${res.product.naziv_mk} (Шифра: ${res.product.sifra}).`
             );
             loadProducts();
             loadStats();
@@ -1737,7 +1773,11 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
           categories={categories}
           initial={editingProduct}
           onClose={() => setEditingProduct(null)}
-          onSubmit={async (values) => {
+          onSubmit={async (values, imageFile) => {
+            const webpBlob = imageFile
+              ? await compressImageToWebp(imageFile, 800, 0.82)
+              : null;
+
             const res = await updateAdminProduct(token, editingProduct.id, {
               sifra: values.sifra,
               naziv_mk: values.naziv_mk,
@@ -1751,15 +1791,31 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
               opis_mk: values.opis_mk,
               aktiven: values.aktiven,
             });
+
+            let updatedProduct = res.product;
+            if (webpBlob && updatedProduct?.slika_kod) {
+              const uploaded = await uploadAdminProductImage(
+                token,
+                updatedProduct.slika_kod,
+                webpBlob
+              );
+              const versionTs = uploaded.updatedAt || String(Date.now());
+              updatedProduct = { ...updatedProduct, custom_image_at: versionTs };
+              setImageCacheBust((prev) => ({
+                ...prev,
+                [updatedProduct.slika_kod]: Date.now(),
+              }));
+            }
+
             setProducts((prev) =>
-              prev.map((p) => (p.id === editingProduct.id ? res.product : p))
+              prev.map((p) => (p.id === editingProduct.id ? updatedProduct : p))
             );
             setPriceDrafts((prev) => ({
               ...prev,
-              [editingProduct.id]: String(res.product.prodcenad),
+              [editingProduct.id]: String(updatedProduct.prodcenad),
             }));
             setEditingProduct(null);
-            flashProductToast(`Артиклот ${res.product.sifra} е ажуриран.`);
+            flashProductToast(`Артиклот ${updatedProduct.sifra} е ажуриран.`);
             loadStats();
           }}
         />
@@ -1793,7 +1849,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                   <code className="font-mono text-[#2563EB]">
                     {deletingProduct.sifra}
                   </code>
-                  )? Ќе се избрише и неговата слика од R2 (ако постои).
+                  )? Ќе се избрише и неговата прикачена слика (ако постои).
                 </p>
               </div>
             </div>
@@ -2105,34 +2161,7 @@ function ProductFormModal({
 
             {isVariantMode && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div>
-            <div className="flex items-center justify-between mb-1">
-              <label
-                htmlFor="modal-opis-input"
-                className="block text-[11px] font-bold uppercase tracking-wider text-slate-600"
-              >
-                Опис (МК)
-              </label>
-              <span className="text-[11px] text-slate-400 tabular-nums">
-                {opisMk.trim().length} знаци
-              </span>
-            </div>
-            <textarea
-              id="modal-opis-input"
-              data-testid="modal-opis-input"
-              rows={3}
-              value={opisMk}
-              onChange={(e) => setOpisMk(e.target.value)}
-              placeholder={
-                initial
-                  ? 'Краток и природен опис на производот (1–2 реченици на македонски)...'
-                  : 'Краток опис на производот (опционално — ако остане празно, автоматски ќе се генерира).'
-              }
-              className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] text-sm text-slate-900 placeholder:text-slate-400 outline-none resize-y"
-            />
-          </div>
-
-          {!initial && (
+                {!initial && (
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                       Parent SKU
@@ -2201,19 +2230,20 @@ function ProductFormModal({
             />
           </div>
 
-          {!initial && (
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                Слика на артикл (опционално — автоматски WebP 800×800)
-              </label>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={(e) => setImageFile(e.target.files?.[0] ?? null)}
-                className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-md file:border-0 file:bg-blue-50 file:text-[#2563EB] file:font-semibold hover:file:bg-blue-100 cursor-pointer"
-              />
-            </div>
-          )}
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+              {initial
+                ? 'Замени слика на артикл (опционално — автоматски WebP 800×800)'
+                : 'Слика на артикл (опционално — автоматски WebP 800×800)'}
+            </label>
+            <input
+              type="file"
+              data-testid="modal-image-input"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => setImageFile(e.target.files?.[0] ?? null)}
+              className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-md file:border-0 file:bg-blue-50 file:text-[#2563EB] file:font-semibold hover:file:bg-blue-100 cursor-pointer"
+            />
+          </div>
 
           <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
             <input

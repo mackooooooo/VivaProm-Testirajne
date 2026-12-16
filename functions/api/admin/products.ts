@@ -132,14 +132,16 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
               p.varijanta_tip, p.varijanta_vrednost, p.sifra, p.slika_kod, p.image_filename,
               p.naziv_mk, p.naz_mat_original, p.prodcenad, p.kategorija, p.podkategorija,
               p.pod_podkategorija, p.data_flag, p.aktiven, p.opis_mk,
-              (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1) AS fallback_slika_kod
+              COALESCE((SELECT pi.updated_at FROM product_images pi WHERE pi.slika_kod = p.slika_kod), '') AS custom_image_at,
+              (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1) AS fallback_slika_kod,
+              COALESCE((SELECT pi2.updated_at FROM product_images pi2 WHERE pi2.slika_kod = (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1)), '') AS fallback_custom_image_at
        FROM products p
        ${whereSql}
        ${orderSql}
        LIMIT ? OFFSET ?`
     )
       .bind(...dataBindings)
-      .all<ProductRow & { fallback_slika_kod?: string }>();
+      .all<ProductRow>();
 
     return jsonResponse(
       {

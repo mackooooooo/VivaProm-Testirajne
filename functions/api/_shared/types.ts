@@ -39,6 +39,9 @@ export interface ProductRow {
   data_flag: string;
   aktiven: number;
   opis_mk: string;
+  custom_image_at?: string;
+  fallback_slika_kod?: string;
+  fallback_custom_image_at?: string;
 }
 
 export interface ProductVariant {
@@ -50,6 +53,7 @@ export interface ProductVariant {
   naziv_mk: string;
   prodcenad: number;
   opis_mk?: string;
+  custom_image_at?: string;
 }
 
 export interface GroupedProduct {
@@ -63,6 +67,7 @@ export interface GroupedProduct {
   default_sifra: string;
   default_slika_kod: string;
   primary_slika_kod?: string;
+  primary_custom_image_at?: string;
   kategorija: string;
   podkategorija: string;
   pod_podkategorija: string;

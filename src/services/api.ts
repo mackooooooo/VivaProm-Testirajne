@@ -365,7 +365,13 @@ export async function uploadAdminProductImage(
   token: string,
   slikaKod: string,
   webpBlob: Blob
-): Promise<{ ok: true; key: string; url: string }> {
+): Promise<{
+  ok: true;
+  key: string;
+  url: string;
+  updatedAt?: string;
+  storage?: 'r2' | 'd1';
+}> {
   const form = new FormData();
   form.append('slika_kod', slikaKod);
   form.append('file', webpBlob, `${slikaKod}.webp`);
@@ -375,7 +381,13 @@ export async function uploadAdminProductImage(
     headers: { Authorization: `Bearer ${token}` },
     body: form,
   });
-  return parseJsonOrThrow<{ ok: true; key: string; url: string }>(res, true);
+  return parseJsonOrThrow<{
+    ok: true;
+    key: string;
+    url: string;
+    updatedAt?: string;
+    storage?: 'r2' | 'd1';
+  }>(res, true);
 }
 
 export async function fetchAdminQuotes(

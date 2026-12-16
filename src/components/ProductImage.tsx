@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getProductImageUrl, R2_PUBLIC_URL } from '../services/api';
+import { getProductImageUrl } from '../services/api';
 
 interface ProductImageProps {
   slikaKod: string;
   fallbackSlikaKod?: string;
+  customImageAt?: string;
+  fallbackCustomImageAt?: string;
   sifra: string;
   alt: string;
   kategorija?: string;
@@ -15,6 +17,8 @@ interface ProductImageProps {
 export function ProductImage({
   slikaKod,
   fallbackSlikaKod,
+  customImageAt,
+  fallbackCustomImageAt,
   sifra,
   alt,
   kategorija,
@@ -33,25 +37,33 @@ export function ProductImage({
     };
 
     if (slikaKod) {
-      // Fresh admin uploads with cacheBust check local/R2 /api/images first
-      if (cacheBust && R2_PUBLIC_URL) {
-        add(`/api/images/${encodeURIComponent(slikaKod)}.webp?v=${cacheBust}`);
+      const safeKod = encodeURIComponent(slikaKod);
+      // Admin-uploaded images stored in D1/R2 take top priority via /api/images
+      const customVersion = cacheBust ? String(cacheBust) : customImageAt;
+      if (customVersion) {
+        add(`/api/images/${safeKod}.webp?v=${encodeURIComponent(customVersion)}`);
       }
       add(getProductImageUrl(slikaKod, cacheBust));
     }
 
     if (fallbackSlikaKod && fallbackSlikaKod !== slikaKod) {
+      const safeFallback = encodeURIComponent(fallbackSlikaKod);
+      if (fallbackCustomImageAt) {
+        add(
+          `/api/images/${safeFallback}.webp?v=${encodeURIComponent(fallbackCustomImageAt)}`
+        );
+      }
       add(getProductImageUrl(fallbackSlikaKod, cacheBust));
     }
 
     return urls;
-  }, [slikaKod, fallbackSlikaKod, cacheBust]);
+  }, [slikaKod, fallbackSlikaKod, customImageAt, fallbackCustomImageAt, cacheBust]);
 
   const [attemptIdx, setAttemptIdx] = useState(0);
 
   useEffect(() => {
     setAttemptIdx(0);
-  }, [slikaKod, fallbackSlikaKod, cacheBust]);
+  }, [slikaKod, fallbackSlikaKod, customImageAt, fallbackCustomImageAt, cacheBust]);
 
   const activeSrc = candidates[attemptIdx];
 

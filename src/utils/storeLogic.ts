@@ -283,12 +283,13 @@ export function getEffectiveDeliveryAddress(customer: OrderCustomerInput): strin
 
 /**
  * Resizes and compresses any JPG/PNG/WebP image in the browser using HTML5 Canvas
- * (max 800x800, WebP quality 0.82) prior to uploading to R2.
+ * (max 800x800, WebP quality 0.82, adaptive pass if > 650 KB) prior to uploading.
  */
 export async function compressImageToWebp(
   file: File,
   maxDimension = 800,
-  quality = 0.82
+  quality = 0.82,
+  maxTargetBytes = 650 * 1024
 ): Promise<Blob> {
   const imageUrl = URL.createObjectURL(file);
   try {
@@ -299,38 +300,62 @@ export async function compressImageToWebp(
       el.src = imageUrl;
     });
 
-    let width = img.naturalWidth || img.width;
-    let height = img.naturalHeight || img.height;
+    const naturalW = img.naturalWidth || img.width;
+    const naturalH = img.naturalHeight || img.height;
 
-    if (width > maxDimension || height > maxDimension) {
-      if (width >= height) {
-        height = Math.round((height * maxDimension) / width);
-        width = maxDimension;
-      } else {
-        width = Math.round((width * maxDimension) / height);
-        height = maxDimension;
+    const encodeAt = async (
+      dim: number,
+      q: number,
+      mime: 'image/webp' | 'image/jpeg' = 'image/webp'
+    ): Promise<Blob | null> => {
+      let width = naturalW;
+      let height = naturalH;
+      if (width > dim || height > dim) {
+        if (width >= height) {
+          height = Math.round((height * dim) / width);
+          width = dim;
+        } else {
+          width = Math.round((width * dim) / height);
+          height = dim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, width);
+      canvas.height = Math.max(1, height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Прелистувачот не поддржува Canvas компресија.');
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, q));
+    };
+
+    const passes: Array<{ dim: number; q: number; mime: 'image/webp' | 'image/jpeg' }> = [
+      { dim: maxDimension, q: quality, mime: 'image/webp' },
+      { dim: maxDimension, q: 0.7, mime: 'image/webp' },
+      { dim: Math.min(maxDimension, 640), q: 0.62, mime: 'image/webp' },
+      { dim: Math.min(maxDimension, 640), q: 0.72, mime: 'image/jpeg' },
+    ];
+
+    let bestBlob: Blob | null = null;
+    for (const pass of passes) {
+      const candidate = await encodeAt(pass.dim, pass.q, pass.mime);
+      if (!candidate) continue;
+      if (!bestBlob || candidate.size < bestBlob.size) {
+        bestBlob = candidate;
+      }
+      if (candidate.size <= maxTargetBytes) {
+        return candidate;
       }
     }
 
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, width);
-    canvas.height = Math.max(1, height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Прелистувачот не поддржува Canvas компресија.');
-    }
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/webp', quality)
-    );
-    if (!blob) {
+    if (!bestBlob) {
       throw new Error('Неуспешна конверзија во WebP формат.');
     }
-    return blob;
+    return bestBlob;
   } finally {
     URL.revokeObjectURL(imageUrl);
   }
