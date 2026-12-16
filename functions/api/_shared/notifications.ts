@@ -179,45 +179,33 @@ export function buildOrderConfirmationEmailHtml(
   const itemRowsHtml = params.items
     .map((item, idx) => {
       const lineSubtotal = formatLineSubtotal(item.qty, item.prodcenad);
-      const dimBadge = item.varijanta_vrednost?.trim()
-        ? `<div style="margin-top:3px;font-size:12px;color:#475569;">Димензија / Варијанта: <strong>${escapeHtml(item.varijanta_vrednost.trim())}</strong></div>`
+      const dimLine = item.varijanta_vrednost?.trim()
+        ? `<div style="margin-top:2px;font-size:12px;color:#475569;">Димензија / Варијанта: <strong>${escapeHtml(item.varijanta_vrednost.trim())}</strong></div>`
         : '';
       return `
         <tr>
-          <td style="padding:12px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#64748b;text-align:center;white-space:nowrap;">
-            ${idx + 1}.
-          </td>
-          <td style="padding:12px 10px;border-bottom:1px solid #e2e8f0;font-family:monospace;font-size:13px;font-weight:700;color:#1B365D;white-space:nowrap;">
-            ${escapeHtml(item.sifra)}
-          </td>
-          <td style="padding:12px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#0f172a;">
+          <td style="padding:9px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#475569;text-align:center;white-space:nowrap;">${idx + 1}.</td>
+          <td style="padding:9px 8px;border-bottom:1px solid #e2e8f0;font-family:monospace;font-size:13px;font-weight:700;color:#1e293b;white-space:nowrap;">${escapeHtml(item.sifra)}</td>
+          <td style="padding:9px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#0f172a;">
             <div style="font-weight:600;">${escapeHtml(item.naziv_mk)}</div>
-            ${dimBadge}
+            ${dimLine}
           </td>
-          <td style="padding:12px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#334155;text-align:right;white-space:nowrap;">
-            ${item.qty}
-          </td>
-          <td style="padding:12px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#475569;text-align:right;white-space:nowrap;">
-            ${escapeHtml(formatPriceCell(item.prodcenad))}
-          </td>
-          <td style="padding:12px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:700;color:#0f172a;text-align:right;white-space:nowrap;">
-            ${escapeHtml(lineSubtotal)}
-          </td>
+          <td style="padding:9px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#334155;text-align:right;white-space:nowrap;">${item.qty}</td>
+          <td style="padding:9px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#475569;text-align:right;white-space:nowrap;">${escapeHtml(formatPriceCell(item.prodcenad))}</td>
+          <td style="padding:9px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:700;color:#0f172a;text-align:right;white-space:nowrap;">${escapeHtml(lineSubtotal)}</td>
         </tr>`;
     })
     .join('');
 
   const noteRow = params.note.trim()
     ? `<tr>
-         <td style="padding:4px 0;color:#64748b;font-size:13px;vertical-align:top;width:130px;">Забелешка:</td>
+         <td style="padding:4px 8px 4px 0;color:#475569;font-size:13px;vertical-align:top;width:120px;">Забелешка:</td>
          <td style="padding:4px 0;color:#0f172a;font-size:13px;">${escapeHtml(params.note.trim())}</td>
        </tr>`
     : '';
 
   const publicSite = getSafePublicSiteUrl(siteUrl);
-  const siteFooterPart = publicSite
-    ? ` · <a href="${escapeHtml(publicSite)}" style="color:#2563EB;text-decoration:none;">${escapeHtml(publicSite)}</a>`
-    : '';
+  const siteFooterLine = publicSite ? `<br />Веб-страница: ${escapeHtml(publicSite)}` : '';
 
   return `<!DOCTYPE html>
 <html lang="mk">
@@ -226,109 +214,77 @@ export function buildOrderConfirmationEmailHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Потврда за нарачка #${params.orderId} — ВИВА ПРОМ</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f4f6fa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f6fa;padding:24px 12px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="640" cellspacing="0" cellpadding="0" style="max-width:640px;width:100%;background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;">
-          <!-- Header -->
-          <tr>
-            <td style="background-color:#1B365D;padding:26px 28px;border-bottom:4px solid #F26522;">
-              <div style="font-size:22px;font-weight:800;letter-spacing:1px;color:#ffffff;">ВИВА ПРОМ</div>
-              <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">Градежни материјали, Бетонски производи &amp; Алати · Јосифово, Валандово</div>
-            </td>
-          </tr>
+<body style="margin:0;padding:16px;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#0f172a;">
+  <div style="max-width:620px;margin:0 auto;border:1px solid #e2e8f0;border-radius:8px;padding:24px;">
+    <div style="border-bottom:2px solid #1B365D;padding-bottom:12px;margin-bottom:18px;">
+      <div style="font-size:16px;font-weight:700;color:#1B365D;">ВИВА ПРОМ — Потврда за нарачка #${params.orderId}</div>
+      <div style="font-size:12px;color:#475569;margin-top:2px;">Градежни материјали, Бетонски производи &amp; Алати · Јосифово, Валандово</div>
+    </div>
 
-          <!-- Greeting & Order Number -->
-          <tr>
-            <td style="padding:28px 28px 18px 28px;">
-              <div style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:12px;font-weight:700;">
-                Нарачката е успешно примена
-              </div>
-              <h1 style="margin:14px 0 6px 0;font-size:24px;line-height:1.25;color:#1B365D;">
-                Потврда за нарачка #${params.orderId}
-              </h1>
-              <p style="margin:0;font-size:14px;line-height:1.6;color:#475569;">
-                Почитуван/а <strong>${escapeHtml(params.customer_name)}</strong>, ви благодариме за довербата! Вашата нарачка е евидентирана на ${escapeHtml(dateText)}. Нашиот тим ќе ве контактира телефонски во најкраток рок за потврда на терминот за испорака или преземање.
-              </p>
-            </td>
-          </tr>
+    <p style="margin:0 0 14px 0;font-size:14px;color:#1e293b;">
+      Почитуван/а <strong>${escapeHtml(params.customer_name)}</strong>,<br />
+      Ви благодариме за вашата нарачка. Евидентирана е на ${escapeHtml(dateText)} и нашиот тим ќе ве контактира телефонски во најкраток рок за потврда на терминот за испорака или преземање.
+    </p>
 
-          <!-- Customer Details -->
-          <tr>
-            <td style="padding:0 28px 20px 28px;">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;">
-                <tr>
-                  <td style="padding:4px 0;color:#64748b;font-size:13px;width:130px;">Датум:</td>
-                  <td style="padding:4px 0;color:#0f172a;font-size:13px;font-weight:600;">${escapeHtml(dateText)}</td>
-                </tr>
-                <tr>
-                  <td style="padding:4px 0;color:#64748b;font-size:13px;width:130px;">Купувач:</td>
-                  <td style="padding:4px 0;color:#0f172a;font-size:13px;font-weight:600;">${escapeHtml(params.customer_name)}</td>
-                </tr>
-                <tr>
-                  <td style="padding:4px 0;color:#64748b;font-size:13px;">Телефон:</td>
-                  <td style="padding:4px 0;color:#0f172a;font-size:13px;font-weight:600;">${escapeHtml(params.phone)}</td>
-                </tr>
-                <tr>
-                  <td style="padding:4px 0;color:#64748b;font-size:13px;">Е-пошта:</td>
-                  <td style="padding:4px 0;color:#0f172a;font-size:13px;">${escapeHtml(params.customer_email)}</td>
-                </tr>
-                <tr>
-                  <td style="padding:4px 0;color:#64748b;font-size:13px;vertical-align:top;">Адреса:</td>
-                  <td style="padding:4px 0;color:#0f172a;font-size:13px;">${escapeHtml(params.address)}</td>
-                </tr>
-                ${noteRow}
-              </table>
-            </td>
-          </tr>
+    <table width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 14px;">
+      <tr>
+        <td style="padding:4px 8px 4px 0;color:#475569;font-size:13px;width:120px;">Број на нарачка:</td>
+        <td style="padding:4px 0;color:#0f172a;font-size:13px;font-weight:700;">#${params.orderId}</td>
+      </tr>
+      <tr>
+        <td style="padding:4px 8px 4px 0;color:#475569;font-size:13px;">Датум:</td>
+        <td style="padding:4px 0;color:#0f172a;font-size:13px;">${escapeHtml(dateText)}</td>
+      </tr>
+      <tr>
+        <td style="padding:4px 8px 4px 0;color:#475569;font-size:13px;">Купувач:</td>
+        <td style="padding:4px 0;color:#0f172a;font-size:13px;font-weight:600;">${escapeHtml(params.customer_name)}</td>
+      </tr>
+      <tr>
+        <td style="padding:4px 8px 4px 0;color:#475569;font-size:13px;">Телефон:</td>
+        <td style="padding:4px 0;color:#0f172a;font-size:13px;">${escapeHtml(params.phone)}</td>
+      </tr>
+      <tr>
+        <td style="padding:4px 8px 4px 0;color:#475569;font-size:13px;">Е-пошта:</td>
+        <td style="padding:4px 0;color:#0f172a;font-size:13px;">${escapeHtml(params.customer_email)}</td>
+      </tr>
+      <tr>
+        <td style="padding:4px 8px 4px 0;color:#475569;font-size:13px;vertical-align:top;">Адреса:</td>
+        <td style="padding:4px 0;color:#0f172a;font-size:13px;">${escapeHtml(params.address)}</td>
+      </tr>
+      ${noteRow}
+    </table>
 
-          <!-- Items Table -->
-          <tr>
-            <td style="padding:0 28px 24px 28px;">
-              <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748b;margin-bottom:10px;">
-                Нарачани артикли (${params.items.length})
-              </div>
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
-                <thead>
-                  <tr style="background-color:#f1f5f9;">
-                    <th align="center" style="padding:10px 8px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;">#</th>
-                    <th align="left" style="padding:10px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;">Шифра</th>
-                    <th align="left" style="padding:10px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;">Артикл</th>
-                    <th align="right" style="padding:10px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;">Кол.</th>
-                    <th align="right" style="padding:10px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;">Цена</th>
-                    <th align="right" style="padding:10px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;">Износ</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${itemRowsHtml}
-                </tbody>
-                <tfoot>
-                  <tr style="background-color:#fff7ed;">
-                    <td colspan="5" style="padding:14px 10px;text-align:right;font-size:13px;font-weight:700;text-transform:uppercase;color:#1B365D;">
-                      Вкупно:
-                    </td>
-                    <td style="padding:14px 10px;text-align:right;font-size:18px;font-weight:800;color:#F26522;white-space:nowrap;">
-                      ${escapeHtml(totalText)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </td>
-          </tr>
+    <div style="font-size:13px;font-weight:700;color:#1B365D;margin-bottom:8px;">
+      Нарачани артикли (${params.items.length}):
+    </div>
+    <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:1px solid #e2e8f0;margin-bottom:18px;">
+      <thead>
+        <tr style="background-color:#f1f5f9;">
+          <th align="center" style="padding:8px;font-size:12px;color:#334155;border-bottom:1px solid #e2e8f0;">#</th>
+          <th align="left" style="padding:8px;font-size:12px;color:#334155;border-bottom:1px solid #e2e8f0;">Шифра</th>
+          <th align="left" style="padding:8px;font-size:12px;color:#334155;border-bottom:1px solid #e2e8f0;">Артикл</th>
+          <th align="right" style="padding:8px;font-size:12px;color:#334155;border-bottom:1px solid #e2e8f0;">Кол.</th>
+          <th align="right" style="padding:8px;font-size:12px;color:#334155;border-bottom:1px solid #e2e8f0;">Цена</th>
+          <th align="right" style="padding:8px;font-size:12px;color:#334155;border-bottom:1px solid #e2e8f0;">Износ</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${itemRowsHtml}
+      </tbody>
+      <tfoot>
+        <tr style="background-color:#f8fafc;">
+          <td colspan="5" style="padding:10px 8px;text-align:right;font-size:13px;font-weight:700;color:#1B365D;">Вкупно:</td>
+          <td style="padding:10px 8px;text-align:right;font-size:15px;font-weight:700;color:#0f172a;white-space:nowrap;">${escapeHtml(totalText)}</td>
+        </tr>
+      </tfoot>
+    </table>
 
-          <!-- Footer -->
-          <tr>
-            <td style="background-color:#f8fafc;padding:20px 28px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#64748b;">
-              <strong style="color:#1B365D;">ВИВА ПРОМ</strong> · ул. Сава Ковачевиќ 1/1 (Јане Сандански), Јосифово 2460, Валандово<br />
-              Телефон: <strong>+389 77 791 000</strong> / Магацин: <strong>034 386 830</strong> · Пон–Пет 07:00–17:00, Саб 07:00–13:00<br />
-              Е-пошта: <a href="mailto:vivapromnaracki@gmail.com" style="color:#1B365D;text-decoration:none;font-weight:600;">vivapromnaracki@gmail.com</a>${siteFooterPart}
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
+    <div style="border-top:1px solid #e2e8f0;padding-top:12px;font-size:12px;color:#475569;">
+      <strong>ВИВА ПРОМ</strong> · ул. Сава Ковачевиќ 1/1 (Јане Сандански), Јосифово 2460, Валандово<br />
+      Телефон: +389 77 791 000 / Магацин: 034 386 830 · Пон–Пет 07:00–17:00, Саб 07:00–13:00<br />
+      Е-пошта: vivapromnaracki@gmail.com${siteFooterLine}
+    </div>
+  </div>
 </body>
 </html>`;
 }

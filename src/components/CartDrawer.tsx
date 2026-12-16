@@ -237,12 +237,17 @@ export function CartDrawer() {
                   ве контактира телефонски во најкраток рок за потврда на испораката.
                 </p>
                 {receipt.emailSent && (
-                  <div
-                    data-testid="order-email-sent-badge"
-                    className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F1811] border border-[#2C5E36] text-[11px] font-semibold text-[#6EE787]"
-                  >
-                    <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Потврда е испратена на {receipt.customerEmail}</span>
+                  <div className="mt-3 space-y-1">
+                    <div
+                      data-testid="order-email-sent-badge"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F1811] border border-[#2C5E36] text-[11px] font-semibold text-[#6EE787]"
+                    >
+                      <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Потврда е испратена на {receipt.customerEmail}</span>
+                    </div>
+                    <p className="text-[11px] text-[#9B958F]">
+                      Доколку пораката не е во Inbox, проверете во Spam или Promotions.
+                    </p>
                   </div>
                 )}
               </div>
