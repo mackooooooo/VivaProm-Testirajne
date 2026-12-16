@@ -13,7 +13,11 @@ import { QuickOrderModal } from './components/QuickOrderModal';
 import { ServicesAndFaq } from './components/ServicesAndFaq';
 import { StoreCatalog } from './components/StoreCatalog';
 import { ToastContainer } from './components/ToastContainer';
-import { fetchCategories, fetchProducts } from './services/api';
+import {
+  fetchCategories,
+  fetchProductByParentSku,
+  fetchProducts,
+} from './services/api';
 import {
   variantToProduct,
   type CategorySelection,
@@ -29,7 +33,25 @@ const EMPTY_SELECTION: CategorySelection = {
   pod_podkategorija: '',
 };
 
-function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }) {
+function parseProductRouteParentSku(pathname: string): string | null {
+  const match = pathname.match(/^\/produkt\/([^/?#]+)/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]).trim() || null;
+  } catch {
+    return match[1].trim() || null;
+  }
+}
+
+function VivaPromStorefront({
+  pathname,
+  onNavigate,
+  onNavigateAdmin,
+}: {
+  pathname: string;
+  onNavigate: (to: string, opts?: { preserveScroll?: boolean }) => void;
+  onNavigateAdmin: () => void;
+}) {
   const [categories, setCategories] = useState<MainCategoryNode[]>([]);
   const [totalArticles, setTotalArticles] = useState<number>(11038);
   const [totalSkus, setTotalSkus] = useState<number>(14997);
@@ -97,6 +119,55 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
 
     return () => controller.abort();
   }, [retryCount]);
+
+  // Support direct deep-links & browser back/forward on `/produkt/:parent_sku`
+  useEffect(() => {
+    const routeSku = parseProductRouteParentSku(pathname);
+    if (!routeSku) {
+      setDetailState((prev) => (prev ? null : prev));
+      return;
+    }
+
+    if (detailState?.group.parent_sku === routeSku) {
+      return;
+    }
+
+    const controller = new AbortController();
+    fetchProductByParentSku(routeSku, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && res.product) {
+          setDetailState({
+            group: res.product,
+            sifra: res.product.default_sifra,
+          });
+        }
+      })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') {
+          console.error('Failed to load /produkt route:', err);
+        }
+      });
+
+    return () => controller.abort();
+  }, [pathname]);
+
+  const handleOpenProductDetail = useCallback(
+    (group: GroupedProduct, sifra?: string) => {
+      setDetailState({ group, sifra });
+      const targetPath = `/produkt/${encodeURIComponent(group.parent_sku)}`;
+      if (window.location.pathname !== targetPath) {
+        onNavigate(targetPath, { preserveScroll: true });
+      }
+    },
+    [onNavigate]
+  );
+
+  const handleCloseProductDetail = useCallback(() => {
+    setDetailState(null);
+    if (window.location.pathname.startsWith('/produkt/')) {
+      onNavigate('/', { preserveScroll: true });
+    }
+  }, [onNavigate]);
 
   // Debounce search query
   useEffect(() => {
@@ -285,7 +356,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
           onPageChange={handlePageChange}
           onResetFilters={handleResetFilters}
           onRetry={handleRetry}
-          onOpenProductDetail={(group, sifra) => setDetailState({ group, sifra })}
+          onOpenProductDetail={handleOpenProductDetail}
           onQuickOrder={(product) => setQuickOrderState({ product, quantity: 1 })}
         />
 
@@ -302,7 +373,7 @@ function VivaPromStorefront({ onNavigateAdmin }: { onNavigateAdmin: () => void }
       <ProductDetailModal
         group={detailState?.group ?? null}
         initialSifra={detailState?.sifra}
-        onClose={() => setDetailState(null)}
+        onClose={handleCloseProductDetail}
         onQuickOrder={(product, quantity) =>
           setQuickOrderState({ product, quantity })
         }
@@ -332,11 +403,16 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigate = useCallback((to: string) => {
-    window.history.pushState({}, '', to);
-    setPathname(to);
-    window.scrollTo({ top: 0 });
-  }, []);
+  const navigate = useCallback(
+    (to: string, opts?: { preserveScroll?: boolean }) => {
+      window.history.pushState({}, '', to);
+      setPathname(to);
+      if (!opts?.preserveScroll) {
+        window.scrollTo({ top: 0 });
+      }
+    },
+    []
+  );
 
   if (pathname.startsWith('/admin')) {
     return <AdminDashboard onNavigateStore={() => navigate('/')} />;
@@ -344,7 +420,11 @@ export default function App() {
 
   return (
     <CartProvider>
-      <VivaPromStorefront onNavigateAdmin={() => navigate('/admin')} />
+      <VivaPromStorefront
+        pathname={pathname}
+        onNavigate={navigate}
+        onNavigateAdmin={() => navigate('/admin')}
+      />
     </CartProvider>
   );
 }

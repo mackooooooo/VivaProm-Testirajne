@@ -19,7 +19,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
               varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
               naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-              pod_podkategorija, data_flag, aktiven
+              pod_podkategorija, data_flag, aktiven, opis_mk
        FROM products
        WHERE aktiven = 1 AND parent_sku = ?`
     )
@@ -41,7 +41,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
           `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
                   varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
                   naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-                  pod_podkategorija, data_flag, aktiven
+                  pod_podkategorija, data_flag, aktiven, opis_mk
            FROM products
            WHERE aktiven = 1 AND parent_sku = ?`
         )
@@ -65,6 +65,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         varijanta_vrednost: r.varijanta_vrednost || '',
         naziv_mk: r.naziv_mk,
         prodcenad: Number(r.prodcenad) || 0,
+        opis_mk: r.opis_mk || '',
       }))
     );
 
@@ -92,6 +93,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       kategorija: first.kategorija,
       podkategorija: first.podkategorija,
       pod_podkategorija: first.pod_podkategorija,
+      opis_mk: variants[0]?.opis_mk || first.opis_mk || '',
       variants,
     };
 

@@ -1,3 +1,4 @@
+import { generateAutoDescription } from '../_shared/description';
 import { buildSearchText, extractSearchTokens } from '../_shared/search';
 import {
   errorResponse,
@@ -129,7 +130,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       `SELECT p.id, p.parent_sku, p.parent_naziv, p.ima_varijanti, p.broj_varijanti,
               p.varijanta_tip, p.varijanta_vrednost, p.sifra, p.slika_kod, p.image_filename,
               p.naziv_mk, p.naz_mat_original, p.prodcenad, p.kategorija, p.podkategorija,
-              p.pod_podkategorija, p.data_flag, p.aktiven,
+              p.pod_podkategorija, p.data_flag, p.aktiven, p.opis_mk,
               (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1) AS fallback_slika_kod
        FROM products p
        ${whereSql}
@@ -244,13 +245,24 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       pod_podkategorija,
     ]);
 
+    const rawOpis = typeof body.opis_mk === 'string' ? body.opis_mk.trim() : '';
+    const opis_mk =
+      rawOpis ||
+      generateAutoDescription({
+        naziv_mk,
+        kategorija,
+        podkategorija,
+        pod_podkategorija,
+        varijanta_vrednost,
+      });
+
     const insert = await context.env.DB.prepare(
       `INSERT INTO products (
          parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
          varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
          naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-         pod_podkategorija, data_flag, aktiven, search_text
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)`
+         pod_podkategorija, data_flag, aktiven, search_text, opis_mk
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`
     )
       .bind(
         parent_sku,
@@ -269,7 +281,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         podkategorija,
         pod_podkategorija,
         aktiven,
-        search_text
+        search_text,
+        opis_mk
       )
       .run();
 
@@ -295,7 +308,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
               varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
               naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-              pod_podkategorija, data_flag, aktiven
+              pod_podkategorija, data_flag, aktiven, opis_mk
        FROM products WHERE id = ?`
     )
       .bind(newId)

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
+  FileText,
+  Loader2,
   Minus,
   Plus,
   ShoppingCart,
@@ -9,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { fetchProductByParentSku } from '../services/api';
 import {
   variantToProduct,
   type GroupedProduct,
@@ -24,6 +27,23 @@ interface ProductDetailModalProps {
   onQuickOrder: (product: Product, quantity: number) => void;
 }
 
+const DEFAULT_DOC_TITLE =
+  'ВИВА ПРОМ — Градежни материјали, Бетонски блокови & Алати | Јосифово, Валандово';
+const DEFAULT_META_DESCRIPTION =
+  'ВИВА ПРОМ ДООЕЛ Јосифово, Валандово — сопствено производство на бетонски блокови, бекатон и градежни елементи, цемент, арматура, моторни машини, алати и железарија.';
+const DEFAULT_OG_TITLE =
+  'ВИВА ПРОМ — Градежништво & Дом | Јосифово, Валандово';
+const DEFAULT_OG_DESCRIPTION =
+  'Производител на бетонски блокови и елементи и снабдувач со градежни материјали, моторни машини, алати и железарија од 2008.';
+
+function setMetaContent(selector: string, content: string) {
+  if (typeof document === 'undefined') return;
+  const el = document.querySelector<HTMLMetaElement>(selector);
+  if (el) {
+    el.setAttribute('content', content);
+  }
+}
+
 export function ProductDetailModal({
   group,
   initialSifra,
@@ -31,18 +51,59 @@ export function ProductDetailModal({
   onQuickOrder,
 }: ProductDetailModalProps) {
   const { addItem } = useCart();
+  const [hydratedGroup, setHydratedGroup] = useState<GroupedProduct | null>(null);
+  const [loadingDescription, setLoadingDescription] = useState<boolean>(false);
   const [selectedSifra, setSelectedSifra] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
 
+  // Sync initial selection when opening a product
   useEffect(() => {
-    if (group) {
-      setSelectedSifra(
-        initialSifra || group.default_sifra || group.variants[0]?.sifra || ''
-      );
-      setQuantity(1);
+    if (!group) {
+      setHydratedGroup(null);
+      setLoadingDescription(false);
+      return;
     }
+
+    setSelectedSifra(
+      initialSifra || group.default_sifra || group.variants[0]?.sifra || ''
+    );
+    setQuantity(1);
+
+    // If the passed group already has `opis_mk` hydrated (e.g. direct /produkt/:parent_sku load), use it directly.
+    const alreadyHydrated = group.variants.some(
+      (v) => typeof v.opis_mk === 'string' && v.opis_mk.trim().length > 0
+    );
+    if (alreadyHydrated) {
+      setHydratedGroup(group);
+      setLoadingDescription(false);
+      return;
+    }
+
+    setHydratedGroup(group);
+    setLoadingDescription(true);
+
+    const controller = new AbortController();
+    fetchProductByParentSku(group.parent_sku, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && res.product) {
+          setHydratedGroup(res.product);
+        }
+      })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') {
+          console.error('Failed to fetch full product details:', err);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingDescription(false);
+        }
+      });
+
+    return () => controller.abort();
   }, [group, initialSifra]);
 
+  // Close on Escape
   useEffect(() => {
     if (!group) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -52,15 +113,43 @@ export function ProductDetailModal({
     return () => document.removeEventListener('keydown', handleKey);
   }, [group, onClose]);
 
-  if (!group) return null;
+  const effectiveGroup = hydratedGroup ?? group;
+  const activeVariant = effectiveGroup
+    ? effectiveGroup.variants.find((v) => v.sifra === selectedSifra) ??
+      effectiveGroup.variants[0]
+    : undefined;
+  const activeDescription = (
+    activeVariant?.opis_mk ||
+    effectiveGroup?.opis_mk ||
+    ''
+  ).trim();
 
-  const activeVariant =
-    group.variants.find((v) => v.sifra === selectedSifra) ?? group.variants[0];
-  if (!activeVariant) return null;
+  // Dynamic SEO meta tags for the opened product / `/produkt/:parent_sku`
+  useEffect(() => {
+    if (!effectiveGroup || !activeVariant) return;
 
-  const activeProduct = variantToProduct(group, activeVariant);
-  const isOwn = group.kategorija === 'Наши производи';
-  const hasVariants = group.variants.length > 1;
+    const productTitle = `${activeVariant.naziv_mk} (Шифра: ${activeVariant.sifra}) — ВИВА ПРОМ`;
+    document.title = productTitle;
+    setMetaContent('meta[property="og:title"]', productTitle);
+
+    if (activeDescription) {
+      setMetaContent('meta[name="description"]', activeDescription);
+      setMetaContent('meta[property="og:description"]', activeDescription);
+    }
+
+    return () => {
+      document.title = DEFAULT_DOC_TITLE;
+      setMetaContent('meta[name="description"]', DEFAULT_META_DESCRIPTION);
+      setMetaContent('meta[property="og:title"]', DEFAULT_OG_TITLE);
+      setMetaContent('meta[property="og:description"]', DEFAULT_OG_DESCRIPTION);
+    };
+  }, [effectiveGroup, activeVariant, activeDescription]);
+
+  if (!effectiveGroup || !activeVariant) return null;
+
+  const activeProduct = variantToProduct(effectiveGroup, activeVariant);
+  const isOwn = effectiveGroup.kategorija === 'Наши производи';
+  const hasVariants = effectiveGroup.variants.length > 1;
   const safeQty = Math.max(1, quantity);
   const totalMkd = (Number(activeVariant.prodcenad) || 0) * safeQty;
 
@@ -78,6 +167,7 @@ export function ProductDetailModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="pdp-modal-title"
+      data-testid="product-detail-modal"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -87,9 +177,9 @@ export function ProductDetailModal({
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-[#262320]">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#9B958F] min-w-0">
-            <span className="truncate">{group.kategorija}</span>
+            <span className="truncate">{effectiveGroup.kategorija}</span>
             <span aria-hidden="true">›</span>
-            <span className="truncate">{group.podkategorija}</span>
+            <span className="truncate">{effectiveGroup.podkategorija}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono font-semibold text-[#F26522] tabular-nums shrink-0">
               Шифра: {activeVariant.sifra}
@@ -97,6 +187,7 @@ export function ProductDetailModal({
           </div>
           <button
             type="button"
+            data-testid="pdp-close-btn"
             onClick={onClose}
             aria-label="Затвори детали за производ"
             className="w-8 h-8 rounded-md bg-[#1B1815] border border-[#262320] hover:border-[#F26522] flex items-center justify-center text-[#C8C2BC] hover:text-white cursor-pointer shrink-0"
@@ -111,10 +202,12 @@ export function ProductDetailModal({
             <div className="sm:col-span-5 aspect-square rounded-lg overflow-hidden border border-[#262320] bg-[#0F0D0B]">
               <ProductImage
                 slikaKod={activeVariant.slika_kod}
-                fallbackSlikaKod={group.primary_slika_kod || group.default_slika_kod}
+                fallbackSlikaKod={
+                  effectiveGroup.primary_slika_kod || effectiveGroup.default_slika_kod
+                }
                 sifra={activeVariant.sifra}
                 alt={activeVariant.naziv_mk}
-                kategorija={group.kategorija}
+                kategorija={effectiveGroup.kategorija}
                 className="w-full h-full"
               />
             </div>
@@ -137,7 +230,7 @@ export function ProductDetailModal({
                 id="pdp-modal-title"
                 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-tight text-white leading-tight"
               >
-                {group.parent_naziv}
+                {effectiveGroup.parent_naziv}
               </h2>
 
               {hasVariants && (
@@ -161,15 +254,20 @@ export function ProductDetailModal({
 
               <div className="text-xs text-[#9B958F] space-y-1 pt-1">
                 <div>
-                  Оддел: <span className="text-[#D5CFC9]">{group.kategorija}</span>
+                  Оддел:{' '}
+                  <span className="text-[#D5CFC9]">{effectiveGroup.kategorija}</span>
                 </div>
                 <div>
                   Поткатегорија:{' '}
-                  <span className="text-[#D5CFC9]">{group.podkategorija}</span>
+                  <span className="text-[#D5CFC9]">
+                    {effectiveGroup.podkategorija}
+                  </span>
                 </div>
                 <div>
                   Група:{' '}
-                  <span className="text-[#D5CFC9]">{group.pod_podkategorija}</span>
+                  <span className="text-[#D5CFC9]">
+                    {effectiveGroup.pod_podkategorija}
+                  </span>
                 </div>
               </div>
 
@@ -193,16 +291,17 @@ export function ProductDetailModal({
           {hasVariants && (
             <div className="pt-4 border-t border-[#262320]">
               <div className="text-xs font-bold uppercase tracking-[0.14em] text-[#9B958F] mb-3">
-                {group.varijanta_tip || 'Избери димензија / варијанта'} (
-                {group.variants.length}):
+                {effectiveGroup.varijanta_tip || 'Избери димензија / варијанта'} (
+                {effectiveGroup.variants.length}):
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
-                {group.variants.map((variant) => {
+                {effectiveGroup.variants.map((variant) => {
                   const isSelected = variant.sifra === activeVariant.sifra;
                   return (
                     <button
                       key={variant.id}
                       type="button"
+                      data-testid={`pdp-variant-${variant.sifra}`}
                       onClick={() => setSelectedSifra(variant.sifra)}
                       className={`p-3 rounded-lg border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                         isSelected
@@ -225,6 +324,32 @@ export function ProductDetailModal({
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {/* Product Description (Click-Only Detail View) */}
+          {(loadingDescription || activeDescription) && (
+            <div
+              data-testid="pdp-product-description"
+              className="rounded-lg bg-[#0F0D0B] border border-[#262320] p-4 space-y-1.5"
+            >
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#F26522]">
+                <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Опис на производот</span>
+              </div>
+              {loadingDescription && !activeDescription ? (
+                <div className="flex items-center gap-2 text-xs text-[#9B958F] py-1">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F26522]" />
+                  <span>Се вчитува опис...</span>
+                </div>
+              ) : (
+                <p
+                  data-testid="pdp-description-text"
+                  className="text-sm text-[#D5CFC9] leading-relaxed"
+                >
+                  {activeDescription}
+                </p>
+              )}
             </div>
           )}
 

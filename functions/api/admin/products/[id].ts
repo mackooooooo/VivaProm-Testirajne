@@ -119,6 +119,12 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       bindings.push(flag);
     }
 
+    if (body.opis_mk !== undefined) {
+      const opis = typeof body.opis_mk === 'string' ? body.opis_mk.trim() : '';
+      updates.push('opis_mk = ?');
+      bindings.push(opis);
+    }
+
     if (updates.length === 0) {
       return errorResponse('Нема полиња за ажурирање.', 400);
     }
@@ -138,7 +144,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
               varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
               naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-              pod_podkategorija, data_flag, aktiven
+              pod_podkategorija, data_flag, aktiven, opis_mk
        FROM products WHERE id = ?`
     )
       .bind(id)

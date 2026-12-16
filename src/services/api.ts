@@ -298,6 +298,7 @@ export async function updateAdminProduct(
       | 'varijanta_vrednost'
       | 'sifra'
       | 'data_flag'
+      | 'opis_mk'
     >
   >
 ): Promise<{ ok: true; product: Product }> {
@@ -325,6 +326,7 @@ export async function createAdminProduct(
     parent_sku?: string;
     varijanta_tip?: string;
     varijanta_vrednost?: string;
+    opis_mk?: string;
   }
 ): Promise<{ ok: true; product: Product }> {
   const res = await fetch('/api/admin/products', {

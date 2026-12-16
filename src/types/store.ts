@@ -18,6 +18,7 @@ export interface Product {
   pod_podkategorija: string;
   data_flag: string;
   aktiven: number;
+  opis_mk?: string;
 }
 
 export interface ProductVariant {
@@ -29,6 +30,7 @@ export interface ProductVariant {
   varijanta_vrednost: string;
   naziv_mk: string;
   prodcenad: number;
+  opis_mk?: string;
 }
 
 export interface GroupedProduct {
@@ -45,6 +47,7 @@ export interface GroupedProduct {
   kategorija: string;
   podkategorija: string;
   pod_podkategorija: string;
+  opis_mk?: string;
   variants: ProductVariant[];
 }
 
@@ -72,6 +75,7 @@ export function variantToProduct(
     pod_podkategorija: group.pod_podkategorija,
     data_flag: '',
     aktiven: 1,
+    opis_mk: variant.opis_mk || group.opis_mk,
   };
 }
 

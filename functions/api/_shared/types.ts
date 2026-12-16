@@ -36,6 +36,7 @@ export interface ProductRow {
   pod_podkategorija: string;
   data_flag: string;
   aktiven: number;
+  opis_mk: string;
 }
 
 export interface ProductVariant {
@@ -46,6 +47,7 @@ export interface ProductVariant {
   varijanta_vrednost: string;
   naziv_mk: string;
   prodcenad: number;
+  opis_mk?: string;
 }
 
 export interface GroupedProduct {
@@ -62,6 +64,7 @@ export interface GroupedProduct {
   kategorija: string;
   podkategorija: string;
   pod_podkategorija: string;
+  opis_mk?: string;
   variants: ProductVariant[];
 }
 

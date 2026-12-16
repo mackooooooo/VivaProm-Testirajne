@@ -1740,6 +1740,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
               pod_podkategorija: values.pod_podkategorija,
               varijanta_tip: values.varijanta_tip,
               varijanta_vrednost: values.varijanta_vrednost,
+              opis_mk: values.opis_mk,
               aktiven: values.aktiven,
             });
             setProducts((prev) =>
@@ -1834,6 +1835,7 @@ interface ProductFormModalProps {
       parent_sku?: string;
       varijanta_tip?: string;
       varijanta_vrednost?: string;
+      opis_mk?: string;
     },
     imageFile?: File | null
   ) => Promise<void>;
@@ -1882,6 +1884,7 @@ function ProductFormModal({
   const [varijantaVrednost, setVarijantaVrednost] = useState(
     initial?.varijanta_vrednost || ''
   );
+  const [opisMk, setOpisMk] = useState(initial?.opis_mk || '');
   const [aktiven, setAktiven] = useState<number>(initial?.aktiven ?? 1);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1923,6 +1926,7 @@ function ProductFormModal({
             isVariantMode || initial?.varijanta_vrednost
               ? varijantaVrednost.trim()
               : '',
+          opis_mk: opisMk.trim(),
         },
         imageFile
       );
@@ -2093,7 +2097,34 @@ function ProductFormModal({
 
             {isVariantMode && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {!initial && (
+                <div>
+            <div className="flex items-center justify-between mb-1">
+              <label
+                htmlFor="modal-opis-input"
+                className="block text-[11px] font-bold uppercase tracking-wider text-slate-600"
+              >
+                Опис (МК)
+              </label>
+              <span className="text-[11px] text-slate-400 tabular-nums">
+                {opisMk.trim().length} знаци
+              </span>
+            </div>
+            <textarea
+              id="modal-opis-input"
+              data-testid="modal-opis-input"
+              rows={3}
+              value={opisMk}
+              onChange={(e) => setOpisMk(e.target.value)}
+              placeholder={
+                initial
+                  ? 'Краток и природен опис на производот (1–2 реченици на македонски)...'
+                  : 'Краток опис на производот (опционално — ако остане празно, автоматски ќе се генерира).'
+              }
+              className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] text-sm text-slate-900 placeholder:text-slate-400 outline-none resize-y"
+            />
+          </div>
+
+          {!initial && (
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                       Parent SKU
@@ -2133,6 +2164,33 @@ function ProductFormModal({
                 </div>
               </div>
             )}
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label
+                htmlFor="modal-opis-input"
+                className="block text-[11px] font-bold uppercase tracking-wider text-slate-600"
+              >
+                Опис (МК)
+              </label>
+              <span className="text-[11px] text-slate-400 tabular-nums">
+                {opisMk.trim().length} знаци
+              </span>
+            </div>
+            <textarea
+              id="modal-opis-input"
+              data-testid="modal-opis-input"
+              rows={3}
+              value={opisMk}
+              onChange={(e) => setOpisMk(e.target.value)}
+              placeholder={
+                initial
+                  ? 'Краток и природен опис на производот (1–2 реченици на македонски)...'
+                  : 'Краток опис на производот (опционално — ако остане празно, автоматски ќе се генерира).'
+              }
+              className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 focus:border-[#2563EB] text-sm text-slate-900 placeholder:text-slate-400 outline-none resize-y"
+            />
           </div>
 
           {!initial && (
