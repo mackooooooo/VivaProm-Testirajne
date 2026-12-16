@@ -30,8 +30,12 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     const kategorija = url.searchParams.get('kategorija')?.trim() || '';
     const podkategorija = url.searchParams.get('podkategorija')?.trim() || '';
     const podPodkategorija = url.searchParams.get('pod_podkategorija')?.trim() || '';
-    const q = url.searchParams.get('q')?.trim() || '';
-    const sort = url.searchParams.get('sort')?.trim() || '';
+    const q = (url.searchParams.get('q')?.trim() || '').slice(0, 120);
+    const rawSort = url.searchParams.get('sort')?.trim() || '';
+    const sort =
+      rawSort === 'price_asc' || rawSort === 'price_desc' || rawSort === 'name_asc'
+        ? rawSort
+        : '';
 
     const rawPage = Number.parseInt(url.searchParams.get('page') || '1', 10);
     const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;

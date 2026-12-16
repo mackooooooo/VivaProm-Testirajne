@@ -1,3 +1,4 @@
+import { readBoundedJson } from '../../_security';
 import { buildSearchText } from '../../_shared/search';
 import {
   errorResponse,
@@ -17,19 +18,25 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       return errorResponse('Невалиден ID на артикл.', 400);
     }
 
-    const body = (await context.request.json().catch(() => null)) as Record<
-      string,
-      unknown
-    > | null;
-    if (!body) {
-      return errorResponse('Невалидно барање.', 400);
+    const parsed = await readBoundedJson<Record<string, unknown>>(
+      context.request,
+      50 * 1024
+    );
+    if (!parsed.ok) {
+      return errorResponse(parsed.error, parsed.status);
     }
+    const body = parsed.data;
 
     const updates: string[] = [];
     const bindings: (string | number)[] = [];
 
     if (body.prodcenad !== undefined) {
-      const price = Number(body.prodcenad);
+      const price =
+        body.prodcenad === '' ||
+        body.prodcenad === null ||
+        typeof body.prodcenad === 'boolean'
+          ? NaN
+          : Number(body.prodcenad);
       if (!Number.isFinite(price) || price < 0) {
         return errorResponse('Цената мора да биде ненегативен број.', 400);
       }

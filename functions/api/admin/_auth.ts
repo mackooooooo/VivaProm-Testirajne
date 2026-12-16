@@ -1,7 +1,7 @@
 import { errorResponse, type Env } from '../_shared/types';
 
 const DEFAULT_ADMIN_PASSWORD = 'viva1996';
-const TOKEN_TTL_SECONDS = 60 * 60 * 24; // 24 hours
+const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours max session lifetime
 const SIGNING_PREFIX = 'vivaprom-admin-hmac-v2:';
 
 export function getExpectedAdminPassword(env: Env): string {
@@ -47,19 +47,23 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
   );
 }
 
+/**
+ * Constant-time string comparison backed by Web Crypto HMAC-SHA256 `verify`.
+ * Uses a fresh random per-call HMAC key so neither length nor prefix leaks timing.
+ */
 export async function timingSafeEqualStrings(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
-  const [ha, hb] = await Promise.all([
-    crypto.subtle.digest('SHA-256', enc.encode(a)),
-    crypto.subtle.digest('SHA-256', enc.encode(b)),
-  ]);
-  const ba = new Uint8Array(ha);
-  const bb = new Uint8Array(hb);
-  let diff = 0;
-  for (let i = 0; i < ba.length; i++) {
-    diff |= ba[i] ^ bb[i];
-  }
-  return diff === 0;
+  const ephemeralKeyBytes = new Uint8Array(32);
+  crypto.getRandomValues(ephemeralKeyBytes);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    ephemeralKeyBytes,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify']
+  );
+  const sigA = await crypto.subtle.sign('HMAC', key, enc.encode(a));
+  return crypto.subtle.verify('HMAC', key, sigA, enc.encode(b));
 }
 
 export async function createAdminToken(env: Env): Promise<string> {
@@ -78,6 +82,7 @@ export async function createAdminToken(env: Env): Promise<string> {
 }
 
 export async function verifyAdminToken(token: string, env: Env): Promise<boolean> {
+  if (!token || token.length > 1024) return false;
   const parts = token.split('.');
   if (parts.length !== 2) return false;
   const [payloadB64, sigB64] = parts;
@@ -96,9 +101,23 @@ export async function verifyAdminToken(token: string, env: Env): Promise<boolean
     if (!validSig) return false;
 
     const payloadJson = new TextDecoder().decode(base64UrlToBytes(payloadB64));
-    const payload = JSON.parse(payloadJson) as { sub?: string; exp?: number };
+    const payload = JSON.parse(payloadJson) as {
+      sub?: unknown;
+      iat?: unknown;
+      exp?: unknown;
+    };
+    const now = Math.floor(Date.now() / 1000);
     if (payload.sub !== 'admin') return false;
-    if (typeof payload.exp !== 'number' || payload.exp <= Math.floor(Date.now() / 1000)) {
+    if (typeof payload.iat !== 'number' || typeof payload.exp !== 'number') {
+      return false;
+    }
+    if (!Number.isFinite(payload.iat) || !Number.isFinite(payload.exp)) {
+      return false;
+    }
+    if (payload.exp <= now || payload.iat > now + 60) {
+      return false;
+    }
+    if (payload.exp - payload.iat > TOKEN_TTL_SECONDS) {
       return false;
     }
     return true;

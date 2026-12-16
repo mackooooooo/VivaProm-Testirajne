@@ -1,3 +1,7 @@
+import {
+  detectVerifiedImageType,
+  isValidSlikaKod,
+} from '../_security';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 import { requireAdminAuth } from './_auth';
 
@@ -8,11 +12,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   if (authError) return authError;
 
   try {
-    if (!context.env.IMAGES) {
-      return errorResponse(
-        'R2 складиштето (IMAGES) не е поврзано во Cloudflare Pages.',
-        503
-      );
+    const contentLengthHeader = context.request.headers.get('Content-Length');
+    if (contentLengthHeader) {
+      const declared = Number.parseInt(contentLengthHeader, 10);
+      if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES + 256 * 1024) {
+        return errorResponse('Сликата е преголема (максимум 5MB).', 413);
+      }
     }
 
     const contentType = context.request.headers.get('Content-Type') || '';
@@ -38,7 +43,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       imageBuffer = await context.request.arrayBuffer();
     }
 
-    if (!slikaKod || !/^[A-Za-z0-9_.-]+$/.test(slikaKod) || slikaKod.includes('..')) {
+    // Strict slika_kod check (anti path-traversal, 1-64 safe chars, no "..")
+    if (!isValidSlikaKod(slikaKod)) {
       return errorResponse('Невалиден slika_kod за прикачување на слика.', 400);
     }
 
@@ -49,11 +55,27 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       return errorResponse('Сликата е преголема (максимум 5MB).', 413);
     }
 
+    // Verify real binary image magic bytes (WebP / PNG / JPEG) — reject spoofed HTML/SVG/JS/PHP/PDF/ZIP/EXE
+    const verifiedMime = detectVerifiedImageType(new Uint8Array(imageBuffer));
+    if (!verifiedMime) {
+      return errorResponse(
+        'Невалиден фајл. Дозволени се само вистински WebP, PNG или JPEG фотографии.',
+        400
+      );
+    }
+
+    if (!context.env.IMAGES) {
+      return errorResponse(
+        'R2 складиштето (IMAGES) не е поврзано во Cloudflare Pages.',
+        503
+      );
+    }
+
     const key = `${slikaKod}.webp`;
 
     await context.env.IMAGES.put(key, imageBuffer, {
       httpMetadata: {
-        contentType: 'image/webp',
+        contentType: verifiedMime,
         cacheControl: 'public, max-age=3600, must-revalidate',
       },
     });
@@ -69,6 +91,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       {
         ok: true,
         key,
+        contentType: verifiedMime,
         url: publicUrl,
       },
       200,

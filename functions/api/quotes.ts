@@ -1,16 +1,17 @@
+import {
+  checkAndIncrementRateLimit,
+  detectVerifiedImageType,
+  getClientIp,
+  readBoundedJson,
+} from './_security';
 import { dispatchQuoteNotifications } from './_shared/notifications';
 import { errorResponse, jsonResponse, type Env } from './_shared/types';
 
+const MAX_JSON_BODY_BYTES = 50 * 1024; // 50 KB
 const MAX_PHOTO_BYTES_R2 = 5 * 1024 * 1024; // 5 MB
 const MAX_PHOTO_BYTES_D1_FALLBACK = 750 * 1024; // 750 KB (compressed WebP is ~80–250 KB)
-const ALLOWED_MIME_TYPES = new Set([
-  'image/webp',
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/heic',
-  'image/heif',
-]);
+const RATE_LIMIT_MAX_QUOTES = 5;
+const RATE_LIMIT_WINDOW_MINUTES = 10;
 
 function generateQuoteReference(now: Date = new Date()): string {
   const y = now.getUTCFullYear();
@@ -39,26 +40,15 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function normalizeImageMime(file: File): string | null {
-  const rawType = (file.type || '').toLowerCase().trim();
-  if (ALLOWED_MIME_TYPES.has(rawType)) {
-    return rawType === 'image/jpg' ? 'image/jpeg' : rawType;
-  }
-  const name = (file.name || '').toLowerCase();
-  if (name.endsWith('.webp')) return 'image/webp';
-  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
-  if (name.endsWith('.png')) return 'image/png';
-  if (name.endsWith('.heic')) return 'image/heic';
-  if (name.endsWith('.heif')) return 'image/heif';
-  return null;
-}
-
 function extensionForMime(mime: string): string {
   if (mime === 'image/png') return 'png';
   if (mime === 'image/jpeg') return 'jpg';
-  if (mime === 'image/heic' || mime === 'image/heif') return 'heic';
   return 'webp';
 }
+
+export const onRequestGet: PagesFunction<Env> = async () => {
+  return errorResponse('Забранет пристап.', 405);
+};
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
@@ -69,9 +59,18 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     let email = '';
     let delivery_place = '';
     let materials_list = '';
+    let website_url = '';
     let photoFile: File | null = null;
 
     if (contentType.includes('multipart/form-data')) {
+      const contentLengthHeader = context.request.headers.get('Content-Length');
+      if (contentLengthHeader) {
+        const declared = Number.parseInt(contentLengthHeader, 10);
+        if (Number.isFinite(declared) && declared > MAX_PHOTO_BYTES_R2 + 256 * 1024) {
+          return errorResponse('Фотографијата е преголема (максимум 5 MB).', 413);
+        }
+      }
+
       const formData = await context.request.formData();
       const getStr = (key: string) => {
         const val = formData.get(key);
@@ -82,6 +81,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       email = getStr('email');
       delivery_place = getStr('delivery_place');
       materials_list = getStr('materials_list');
+      website_url = getStr('website_url');
 
       const rawPhoto = formData.get('photo');
       if (rawPhoto && typeof rawPhoto !== 'string') {
@@ -91,13 +91,14 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         }
       }
     } else {
-      const body = (await context.request.json().catch(() => null)) as Record<
-        string,
-        unknown
-      > | null;
-      if (!body || typeof body !== 'object') {
-        return errorResponse('Невалидно барање.', 400);
+      const parsed = await readBoundedJson<Record<string, unknown>>(
+        context.request,
+        MAX_JSON_BODY_BYTES
+      );
+      if (!parsed.ok) {
+        return errorResponse(parsed.error, parsed.status);
       }
+      const body = parsed.data;
       customer_name = typeof body.customer_name === 'string' ? body.customer_name.trim() : '';
       phone = typeof body.phone === 'string' ? body.phone.trim() : '';
       email = typeof body.email === 'string' ? body.email.trim() : '';
@@ -105,19 +106,40 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         typeof body.delivery_place === 'string' ? body.delivery_place.trim() : '';
       materials_list =
         typeof body.materials_list === 'string' ? body.materials_list.trim() : '';
+      website_url =
+        typeof body.website_url === 'string' ? body.website_url.trim() : '';
     }
 
-    if (customer_name.length < 2) {
+    // Hidden anti-spam honeypot check
+    if (website_url.length > 0) {
+      return jsonResponse(
+        {
+          ok: true,
+          quoteId: 0,
+          reference: 'PN-OK',
+          hasPhoto: false,
+          photoUrl: '',
+        },
+        200,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    if (customer_name.length < 2 || customer_name.length > 120) {
       return errorResponse('Внесете ваше име.', 400);
     }
 
     const phoneDigits = phone.replace(/[^\d]/g, '');
-    if (phoneDigits.length < 7) {
+    if (phoneDigits.length < 7 || phone.length > 40) {
       return errorResponse('Внесете валиден телефонски број.', 400);
     }
 
-    if (email.length > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (email.length > 0 && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160)) {
       return errorResponse('Внесете валидна е-пошта.', 400);
+    }
+
+    if (delivery_place.length > 200 || materials_list.length > 5000) {
+      return errorResponse('Внесениот текст е предолг.', 400);
     }
 
     if (!photoFile && materials_list.length < 5) {
@@ -127,19 +149,36 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       );
     }
 
+    // D1-backed rate limiting (max 5 quotes per 10 minutes per IP or phone)
+    const ip = getClientIp(context.request);
+    for (const key of [`quote:ip:${ip}`, `quote:phone:${phoneDigits}`]) {
+      const rl = await checkAndIncrementRateLimit(
+        context.env.DB,
+        key,
+        RATE_LIMIT_MAX_QUOTES,
+        RATE_LIMIT_WINDOW_MINUTES
+      );
+      if (!rl.allowed) {
+        return jsonResponse(
+          {
+            ok: false,
+            error:
+              'Премногу барања за кратко време. Обидете се повторно за 10 минути или јавете се на +389 77 791 000.',
+          },
+          429,
+          {
+            'Cache-Control': 'no-store',
+            'Retry-After': String(rl.retryAfterSeconds),
+          }
+        );
+      }
+    }
+
     const reference = generateQuoteReference();
     let photoKey = '';
     let photoData = '';
 
     if (photoFile) {
-      const mime = normalizeImageMime(photoFile);
-      if (!mime) {
-        return errorResponse(
-          'Неподдржан формат на слика. Дозволени се JPG, PNG и WebP фотографии.',
-          400
-        );
-      }
-
       const buf = await photoFile.arrayBuffer();
       if (buf.byteLength === 0) {
         return errorResponse('Прикачената фотографија е празна.', 400);
@@ -148,12 +187,22 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         return errorResponse('Фотографијата е преголема (максимум 5 MB).', 413);
       }
 
+      // Strictly verify actual binary image magic bytes (WebP / PNG / JPEG)
+      const bytes = new Uint8Array(buf);
+      const verifiedMime = detectVerifiedImageType(bytes);
+      if (!verifiedMime) {
+        return errorResponse(
+          'Неподдржан или невалиден формат на слика. Дозволени се само вистински JPG, PNG и WebP фотографии.',
+          400
+        );
+      }
+
       if (context.env.IMAGES) {
-        const ext = extensionForMime(mime);
+        const ext = extensionForMime(verifiedMime);
         photoKey = `quotes/${reference}.${ext}`;
         await context.env.IMAGES.put(photoKey, buf, {
           httpMetadata: {
-            contentType: mime,
+            contentType: verifiedMime,
             cacheControl: 'private, max-age=3600',
           },
         });
@@ -164,7 +213,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
             413
           );
         }
-        photoData = `data:${mime};base64,${uint8ToBase64(new Uint8Array(buf))}`;
+        photoData = `data:${verifiedMime};base64,${uint8ToBase64(bytes)}`;
       }
     }
 

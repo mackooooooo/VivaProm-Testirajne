@@ -60,6 +60,14 @@ import {
 } from '../utils/storeLogic';
 import { ProductImage } from './ProductImage';
 
+function safeTelHref(phone: string): string {
+  return `tel:${String(phone || '').replace(/[^\d+]/g, '')}`;
+}
+
+function safeMailtoHref(email: string): string {
+  return `mailto:${encodeURIComponent(String(email || '').trim())}`;
+}
+
 const ADMIN_TOKEN_KEY = 'vivaprom_admin_token_v2';
 const ORDER_STATUSES: OrderStatus[] = [
   'Ново',
@@ -874,7 +882,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                           <div>
                             <span className="text-slate-500">Телефон: </span>
                             <a
-                              href={`tel:${order.phone}`}
+                              href={safeTelHref(order.phone)}
                               className="font-semibold text-[#2563EB] hover:underline"
                             >
                               {order.phone}
@@ -884,7 +892,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                             <div>
                               <span className="text-slate-500">Е-пошта: </span>
                               <a
-                                href={`mailto:${order.customer_email}`}
+                                href={safeMailtoHref(order.customer_email)}
                                 className="font-semibold text-[#2563EB] hover:underline break-all"
                               >
                                 {order.customer_email}
@@ -1097,7 +1105,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                           <div>
                             <span className="text-slate-500">Телефон: </span>
                             <a
-                              href={`tel:${quote.phone}`}
+                              href={safeTelHref(quote.phone)}
                               className="font-semibold text-[#2563EB] hover:underline"
                             >
                               {quote.phone}

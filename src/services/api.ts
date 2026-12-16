@@ -157,6 +157,9 @@ export async function submitOrder(payload: {
   phone: string;
   address: string;
   note?: string;
+  delivery_method?: 'delivery' | 'pickup';
+  payment_method?: 'cash-on-delivery' | 'invoice';
+  website_url?: string;
   items: OrderItem[];
 }): Promise<CreateOrderResponse> {
   const res = await fetch('/api/orders', {
@@ -173,6 +176,7 @@ export async function submitQuote(payload: {
   email?: string;
   delivery_place?: string;
   materials_list: string;
+  website_url?: string;
   photo?: Blob | File | null;
   photoFileName?: string;
 }): Promise<CreateQuoteResponse> {
@@ -184,6 +188,9 @@ export async function submitQuote(payload: {
     form.append('delivery_place', payload.delivery_place.trim());
   }
   form.append('materials_list', payload.materials_list.trim());
+  if (payload.website_url) {
+    form.append('website_url', payload.website_url);
+  }
   if (payload.photo) {
     form.append('photo', payload.photo, payload.photoFileName || 'lista-materijali.webp');
   }

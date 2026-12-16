@@ -36,6 +36,7 @@ export function QuickOrderModal({
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>('delivery');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash-on-delivery');
   const [errors, setErrors] = useState<
@@ -108,6 +109,9 @@ export function QuickOrderModal({
         phone: phone.trim(),
         address: effectiveAddress,
         note: combinedNote,
+        delivery_method: deliveryMethod,
+        payment_method: paymentMethod,
+        website_url: honeypot,
         items: [
           {
             sifra: product.sifra,
@@ -205,6 +209,18 @@ export function QuickOrderModal({
             </div>
           ) : (
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
+              <div className="hidden" aria-hidden="true">
+                <label htmlFor="qo-website-url">Website</label>
+                <input
+                  id="qo-website-url"
+                  name="website_url"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                />
+              </div>
               {/* Quantity & Live Total */}
               <div className="p-4 rounded-lg bg-[#1B1815] border border-[#262320] flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -227,12 +243,12 @@ export function QuickOrderModal({
                       id="quick-qty"
                       type="number"
                       min={1}
-                      max={99999}
+                      max={9999}
                       value={quantity}
                       onChange={(e) => {
                         const val = parseInt(e.target.value, 10);
                         setQuantity(
-                          Number.isNaN(val) ? 1 : Math.max(1, Math.min(99999, val))
+                          Number.isNaN(val) ? 1 : Math.max(1, Math.min(9999, val))
                         );
                       }}
                       className="w-20 h-9 bg-transparent text-center text-sm font-bold text-white tabular-nums outline-none"

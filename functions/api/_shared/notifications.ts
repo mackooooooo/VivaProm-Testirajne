@@ -1,13 +1,5 @@
+import { escapeHtml } from '../_security';
 import type { Env, OrderItemPayload } from './types';
-
-function escapeHtml(value: string): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function formatMkdPlain(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.max(0, amount) : 0;
@@ -71,6 +63,8 @@ export interface OrderNotificationParams {
   phone: string;
   address: string;
   note: string;
+  company_name?: string;
+  company_tax_id?: string;
   items: OrderItemPayload[];
   total_mkd: number;
   createdAt?: Date;
@@ -92,6 +86,12 @@ export function buildOrderTelegramHtml(
     `📍 <b>Адреса:</b> ${escapeHtml(params.address)}`,
   ];
 
+  if (params.company_name?.trim()) {
+    lines.push(`🏢 <b>Фирма:</b> ${escapeHtml(params.company_name.trim())}`);
+  }
+  if (params.company_tax_id?.trim()) {
+    lines.push(`🧾 <b>ЕДБ / Даночен број:</b> ${escapeHtml(params.company_tax_id.trim())}`);
+  }
   if (params.note.trim()) {
     lines.push(`📝 <b>Забелешка:</b> ${escapeHtml(params.note.trim())}`);
   }
@@ -197,6 +197,17 @@ export function buildOrderConfirmationEmailHtml(
     })
     .join('');
 
+  const companyRow = params.company_name?.trim()
+    ? `<tr>
+         <td style="padding:4px 8px 4px 0;color:#475569;font-size:13px;vertical-align:top;">Фирма:</td>
+         <td style="padding:4px 0;color:#0f172a;font-size:13px;">${escapeHtml(params.company_name.trim())}${
+           params.company_tax_id?.trim()
+             ? ` (ЕДБ: ${escapeHtml(params.company_tax_id.trim())})`
+             : ''
+         }</td>
+       </tr>`
+    : '';
+
   const noteRow = params.note.trim()
     ? `<tr>
          <td style="padding:4px 8px 4px 0;color:#475569;font-size:13px;vertical-align:top;width:120px;">Забелешка:</td>
@@ -251,6 +262,7 @@ export function buildOrderConfirmationEmailHtml(
         <td style="padding:4px 8px 4px 0;color:#475569;font-size:13px;vertical-align:top;">Адреса:</td>
         <td style="padding:4px 0;color:#0f172a;font-size:13px;">${escapeHtml(params.address)}</td>
       </tr>
+      ${companyRow}
       ${noteRow}
     </table>
 

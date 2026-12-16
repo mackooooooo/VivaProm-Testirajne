@@ -1,5 +1,8 @@
+import { SECURITY_RESPONSE_HEADERS } from '../../_security';
 import { errorResponse, type Env } from '../../_shared/types';
 import { requireAdminAuth, timingSafeEqualStrings } from '../../admin/_auth';
+
+const SAFE_QUOTE_PHOTO_MIMES = new Set(['image/webp', 'image/png', 'image/jpeg']);
 
 interface QuotePhotoRow {
   reference: string;
@@ -49,9 +52,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     if (row.photo_key && context.env.IMAGES) {
       const obj = await context.env.IMAGES.get(row.photo_key);
       if (obj) {
-        const headers = new Headers();
+        const headers = new Headers(SECURITY_RESPONSE_HEADERS);
         obj.writeHttpMetadata(headers);
-        if (!headers.has('Content-Type')) {
+        const ct = (headers.get('Content-Type') || '').toLowerCase();
+        if (!SAFE_QUOTE_PHOTO_MIMES.has(ct)) {
           headers.set('Content-Type', 'image/webp');
         }
         headers.set('Cache-Control', 'private, max-age=3600');
@@ -61,10 +65,11 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
     if (row.photo_data) {
       const decoded = decodeDataUrl(row.photo_data);
-      if (decoded) {
+      if (decoded && SAFE_QUOTE_PHOTO_MIMES.has(decoded.mime.toLowerCase())) {
         return new Response(decoded.bytes, {
           status: 200,
           headers: {
+            ...SECURITY_RESPONSE_HEADERS,
             'Content-Type': decoded.mime,
             'Cache-Control': 'private, max-age=3600',
           },

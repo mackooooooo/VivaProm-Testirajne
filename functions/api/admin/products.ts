@@ -1,3 +1,4 @@
+import { readBoundedJson } from '../_security';
 import { generateAutoDescription } from '../_shared/description';
 import { buildSearchText, extractSearchTokens } from '../_shared/search';
 import {
@@ -162,20 +163,24 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   if (authError) return authError;
 
   try {
-    const body = (await context.request.json().catch(() => null)) as Record<
-      string,
-      unknown
-    > | null;
-    if (!body) {
-      return errorResponse('Невалидно барање.', 400);
+    const parsed = await readBoundedJson<Record<string, unknown>>(
+      context.request,
+      50 * 1024
+    );
+    if (!parsed.ok) {
+      return errorResponse(parsed.error, parsed.status);
     }
+    const body = parsed.data;
 
     const sifra = typeof body.sifra === 'string' ? body.sifra.trim() : '';
     const naziv_mk = typeof body.naziv_mk === 'string' ? body.naziv_mk.trim() : '';
     const naz_mat_original =
       typeof body.naz_mat_original === 'string' ? body.naz_mat_original.trim() : '';
     const rawPrice =
-      body.prodcenad === '' || body.prodcenad === undefined || body.prodcenad === null
+      body.prodcenad === '' ||
+      body.prodcenad === undefined ||
+      body.prodcenad === null ||
+      typeof body.prodcenad === 'boolean'
         ? NaN
         : Number(body.prodcenad);
     const kategorija =

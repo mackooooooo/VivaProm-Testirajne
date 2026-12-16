@@ -64,3 +64,15 @@ CREATE TABLE IF NOT EXISTS quotes (
 
 CREATE INDEX IF NOT EXISTS idx_quotes_created_at ON quotes (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_quotes_status ON quotes (status);
+
+CREATE TABLE IF NOT EXISTS admin_login_attempts (
+  ip TEXT PRIMARY KEY,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  window_start INTEGER NOT NULL DEFAULT 0
+);

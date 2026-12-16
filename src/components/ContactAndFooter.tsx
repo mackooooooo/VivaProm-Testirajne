@@ -68,6 +68,7 @@ export function ContactAndFooter({
   const [email, setEmail] = useState('');
   const [deliveryPlace, setDeliveryPlace] = useState('');
   const [materialsList, setMaterialsList] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [errors, setErrors] = useState<
     ValidationErrors<'fullName' | 'phone' | 'email' | 'materialsList'>
   >({});
@@ -207,6 +208,7 @@ export function ContactAndFooter({
         email,
         delivery_place: deliveryPlace,
         materials_list: materialsList,
+        website_url: honeypot,
         photo: photoBlob,
         photoFileName: photoFileName || 'lista-materijali.webp',
       });
@@ -522,6 +524,18 @@ export function ContactAndFooter({
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+                  <div className="hidden" aria-hidden="true">
+                    <label htmlFor="quote-website-url">Website</label>
+                    <input
+                      id="quote-website-url"
+                      name="website_url"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={honeypot}
+                      onChange={(e) => setHoneypot(e.target.value)}
+                    />
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label

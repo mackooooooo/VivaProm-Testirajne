@@ -1,3 +1,5 @@
+import { SECURITY_RESPONSE_HEADERS } from '../_security';
+
 export interface Env {
   DB: D1Database;
   IMAGES?: R2Bucket;
@@ -122,6 +124,10 @@ export const ALLOWED_QUOTE_STATUSES = [
   'Завршено',
 ] as const;
 
+export const ALLOWED_DELIVERY_METHODS = ['delivery', 'pickup'] as const;
+
+export const ALLOWED_PAYMENT_METHODS = ['cash-on-delivery', 'invoice'] as const;
+
 export function jsonResponse(
   data: unknown,
   status = 200,
@@ -131,6 +137,7 @@ export function jsonResponse(
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      ...SECURITY_RESPONSE_HEADERS,
       ...extraHeaders,
     },
   });

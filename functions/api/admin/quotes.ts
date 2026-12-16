@@ -1,4 +1,9 @@
-import { errorResponse, jsonResponse, type Env } from '../_shared/types';
+import {
+  ALLOWED_QUOTE_STATUSES,
+  errorResponse,
+  jsonResponse,
+  type Env,
+} from '../_shared/types';
 import { requireAdminAuth } from './_auth';
 
 interface AdminQuoteListRow {
@@ -20,7 +25,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
   try {
     const url = new URL(context.request.url);
-    const statusFilter = url.searchParams.get('status')?.trim() || '';
+    const rawStatus = url.searchParams.get('status')?.trim() || '';
+    const statusFilter = (ALLOWED_QUOTE_STATUSES as readonly string[]).includes(rawStatus)
+      ? rawStatus
+      : '';
 
     const whereSql = statusFilter ? 'WHERE status = ?' : '';
     const stmt = context.env.DB.prepare(

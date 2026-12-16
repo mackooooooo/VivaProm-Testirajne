@@ -59,6 +59,7 @@ export function CartDrawer() {
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [errors, setErrors] = useState<
     ValidationErrors<'fullName' | 'phone' | 'email' | 'address'>
   >({});
@@ -126,6 +127,9 @@ export function CartDrawer() {
         phone: phone.trim(),
         address: effectiveAddress,
         note: combinedNote,
+        delivery_method: deliveryMethod,
+        payment_method: paymentMethod,
+        website_url: honeypot,
         items: orderItems,
       });
 
@@ -426,13 +430,13 @@ export function CartDrawer() {
                           <input
                             type="number"
                             min={1}
-                            max={99999}
+                            max={9999}
                             value={quantity}
                             aria-label={`Количина за ${product.naziv_mk}`}
                             onChange={(e) => {
                               const parsed = parseInt(e.target.value, 10);
                               if (!Number.isNaN(parsed) && parsed > 0) {
-                                setQuantity(product.id, parsed);
+                                setQuantity(product.id, Math.min(9999, parsed));
                               }
                             }}
                             className="w-16 h-9 bg-transparent text-center text-sm font-bold text-white tabular-nums outline-none"
@@ -483,6 +487,18 @@ export function CartDrawer() {
                 noValidate
                 className="space-y-4"
               >
+                <div className="hidden" aria-hidden="true">
+                  <label htmlFor="cart-website-url">Website</label>
+                  <input
+                    id="cart-website-url"
+                    name="website_url"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                  />
+                </div>
                 <div>
                   <span className="block text-xs font-semibold uppercase tracking-[0.14em] text-[#9B958F] mb-2">
                     Начин на преземање
