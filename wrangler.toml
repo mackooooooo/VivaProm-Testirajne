@@ -2,6 +2,13 @@ name = "vivaprom"
 pages_build_output_dir = "dist"
 compatibility_date = "2026-12-12"
 
+[vars]
+EMAIL_FROM = "ВИВА ПРОМ <vivapromnaracki@gmail.com>"
+OWNER_EMAIL = "tvojsajt1@gmail.com"
+TELEGRAM_CHAT_ID = "5612783404"
+SITE_URL = "https://vivaprom.pages.dev"
+VITE_R2_PUBLIC_URL = "https://vivaprom-images.pages.dev"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "vivaprom-db"

@@ -37,17 +37,31 @@ function formatGrandTotal(items: OrderItemPayload[], total_mkd: number): string 
 
 function formatSkopjeDateTime(now: Date = new Date()): string {
   try {
-    return now.toLocaleString('mk-MK', {
+    const parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Europe/Skopje',
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
-    });
+      hour12: false,
+    }).formatToParts(now);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+    return `${get('day')}.${get('month')}.${get('year')}, ${get('hour')}:${get('minute')}`;
   } catch {
     return now.toISOString();
   }
+}
+
+function getSafePublicSiteUrl(siteUrl?: string): string {
+  const clean = (siteUrl || '').trim().replace(/\/+$/, '');
+  if (!clean) return '';
+  const lower = clean.toLowerCase();
+  // Avoid linking localhost or *.pages.dev in outbound customer emails (triggers Gmail phishing filters).
+  if (lower.includes('localhost') || lower.includes('127.0.0.1') || lower.includes('.pages.dev')) {
+    return '';
+  }
+  return clean;
 }
 
 export interface OrderNotificationParams {
@@ -113,7 +127,7 @@ export function buildOrderConfirmationEmailText(
 ): string {
   const dateText = formatSkopjeDateTime(params.createdAt);
   const totalText = formatGrandTotal(params.items, params.total_mkd);
-  const cleanSite = (siteUrl || 'https://vivaprom.pages.dev').trim().replace(/\/+$/, '');
+  const publicSite = getSafePublicSiteUrl(siteUrl);
 
   const lines: string[] = [
     `ПОТВРДА ЗА НАРАЧКА #${params.orderId} — ВИВА ПРОМ`,
@@ -149,7 +163,9 @@ export function buildOrderConfirmationEmailText(
   lines.push(``);
   lines.push(`ВИВА ПРОМ · ул. Сава Ковачевиќ 1/1 (Јане Сандански), Јосифово 2460, Валандово`);
   lines.push(`Телефон: +389 77 791 000 / Магацин: 034 386 830 · Е-пошта: vivapromnaracki@gmail.com`);
-  lines.push(cleanSite);
+  if (publicSite) {
+    lines.push(publicSite);
+  }
 
   return lines.join('\n');
 }
@@ -198,7 +214,10 @@ export function buildOrderConfirmationEmailHtml(
        </tr>`
     : '';
 
-  const cleanSite = (siteUrl || 'https://vivaprom.pages.dev').trim().replace(/\/+$/, '');
+  const publicSite = getSafePublicSiteUrl(siteUrl);
+  const siteFooterPart = publicSite
+    ? ` · <a href="${escapeHtml(publicSite)}" style="color:#2563EB;text-decoration:none;">${escapeHtml(publicSite)}</a>`
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="mk">
@@ -303,7 +322,7 @@ export function buildOrderConfirmationEmailHtml(
             <td style="background-color:#f8fafc;padding:20px 28px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#64748b;">
               <strong style="color:#1B365D;">ВИВА ПРОМ</strong> · ул. Сава Ковачевиќ 1/1 (Јане Сандански), Јосифово 2460, Валандово<br />
               Телефон: <strong>+389 77 791 000</strong> / Магацин: <strong>034 386 830</strong> · Пон–Пет 07:00–17:00, Саб 07:00–13:00<br />
-              Е-пошта: <a href="mailto:vivapromnaracki@gmail.com" style="color:#1B365D;text-decoration:none;font-weight:600;">vivapromnaracki@gmail.com</a> · <a href="${escapeHtml(cleanSite)}" style="color:#2563EB;text-decoration:none;">${escapeHtml(cleanSite)}</a>
+              Е-пошта: <a href="mailto:vivapromnaracki@gmail.com" style="color:#1B365D;text-decoration:none;font-weight:600;">vivapromnaracki@gmail.com</a>${siteFooterPart}
             </td>
           </tr>
         </table>
@@ -331,7 +350,6 @@ async function sendViaGmailWebhook(
     secret: webhookSecret,
     to: toEmail,
     fromName: 'ВИВА ПРОМ',
-    replyTo: 'vivapromnaracki@gmail.com',
     subject,
     html,
     text,
@@ -450,7 +468,7 @@ async function sendOwnerOrderTelegram(
 
   const text = buildOrderTelegramHtml(params, env.SITE_URL);
   const res = await fetch(
-    `https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`,
+    `https://api.telegram.org/bot${botToken}/sendMessage`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -536,7 +554,7 @@ export async function dispatchQuoteNotifications(
   }
 
   await fetch(
-    `https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`,
+    `https://api.telegram.org/bot${botToken}/sendMessage`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
