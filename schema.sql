@@ -1,4 +1,4 @@
--- ВИВА ПРОМ (Viva Prom) D1 Database Schema (v2 — Grouped Parent Articles & Variants)
+-- ВИВА ПРОМ (Viva Prom) D1 Database Schema (v3 — Ultra-Granular Categories + Bidirectional Search)
 -- SQLite / Cloudflare D1
 
 CREATE TABLE IF NOT EXISTS products (
@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS products (
   podkategorija TEXT NOT NULL,
   pod_podkategorija TEXT NOT NULL,
   data_flag TEXT DEFAULT '',
-  aktiven INTEGER DEFAULT 1
+  aktiven INTEGER DEFAULT 1,
+  search_text TEXT DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_products_parent_sku ON products (parent_sku);

@@ -25,7 +25,11 @@ import {
   type ProductVariant,
   type SortOption,
 } from '../types/store';
-import { formatCount, formatProductPrice } from '../utils/storeLogic';
+import {
+  formatCount,
+  formatProductPrice,
+  matchesCategorySearch,
+} from '../utils/storeLogic';
 import { ProductImage } from './ProductImage';
 import { SectionEyebrow, SquareDot } from './SectionUI';
 
@@ -60,9 +64,9 @@ const MAIN_CATEGORY_SUBTITLES: Record<string, string> = {
   'Наши производи':
     'Сопствено производство на бетонски столбови, чешми, жардињери, бекатон, блокови и стопи.',
   'Железарија':
-    'Цевки и фитинг, црева, алати, бургии, бои, шрафовска стока, електроматеријали и градежни материјали.',
+    'Цевки, фитинг и спојки, вентили, шрафови и шајки, моторни пили, електрични и рачни алати, бои и електроматеријали.',
   'Дом и Градина':
-    'Санитарија и бања, градина и наводнување, греење, домаќинство, осветлување и подови.',
+    'Тримери, косилки и градинарски машини, санитарија и бања, наводнување, греење, осветлување и подови.',
 };
 
 function getPaginationRange(current: number, total: number): (number | '...')[] {
@@ -329,22 +333,34 @@ export function StoreCatalog({
 }: StoreCatalogProps) {
   const [subPanelExpanded, setSubPanelExpanded] = useState<boolean>(true);
   const [subSearch, setSubSearch] = useState<string>('');
+  const [sidebarSearch, setSidebarSearch] = useState<string>('');
+  const [expandedMain, setExpandedMain] = useState<string>(selection.kategorija || '');
+  const [expandedSub, setExpandedSub] = useState<string>(selection.podkategorija || '');
 
   // Mobile drill-down drawer state
   const [drawerMainName, setDrawerMainName] = useState<string | null>(null);
   const [drawerSubName, setDrawerSubName] = useState<string | null>(null);
+  const [drawerSubSearch, setDrawerSubSearch] = useState<string>('');
 
   useEffect(() => {
     if (selection.kategorija) {
       setSubPanelExpanded(true);
       setSubSearch('');
+      setExpandedMain(selection.kategorija);
     }
   }, [selection.kategorija]);
+
+  useEffect(() => {
+    if (selection.podkategorija) {
+      setExpandedSub(selection.podkategorija);
+    }
+  }, [selection.podkategorija]);
 
   useEffect(() => {
     if (mobileDrawerOpen) {
       setDrawerMainName(selection.kategorija || null);
       setDrawerSubName(selection.podkategorija || null);
+      setDrawerSubSearch('');
     }
   }, [mobileDrawerOpen, selection.kategorija, selection.podkategorija]);
 
@@ -371,14 +387,40 @@ export function StoreCatalog({
 
   const visibleSubcategories = useMemo(() => {
     const subs = activeMainNode?.children ?? [];
-    const term = subSearch.trim().toLowerCase();
+    const term = subSearch.trim();
     if (!term) return subs;
     return subs.filter(
       (s) =>
-        s.name.toLowerCase().includes(term) ||
-        s.children.some((ss) => ss.name.toLowerCase().includes(term))
+        matchesCategorySearch(s.name, term) ||
+        s.children.some((ss) => matchesCategorySearch(ss.name, term))
     );
   }, [activeMainNode, subSearch]);
+
+  const filteredSidebarCategories = useMemo(() => {
+    const term = sidebarSearch.trim();
+    if (!term) return categories;
+    return categories
+      .map((main) => {
+        const mainMatch = matchesCategorySearch(main.name, term);
+        const matchedSubs = main.children
+          .map((sub) => {
+            const subMatch = matchesCategorySearch(sub.name, term);
+            const matchedSubSubs = sub.children.filter((ss) =>
+              matchesCategorySearch(ss.name, term)
+            );
+            if (subMatch) return sub;
+            if (matchedSubSubs.length > 0) {
+              return { ...sub, children: matchedSubSubs };
+            }
+            return null;
+          })
+          .filter((s): s is NonNullable<typeof s> => s !== null);
+        if (mainMatch && matchedSubs.length === 0) return main;
+        if (matchedSubs.length > 0) return { ...main, children: matchedSubs };
+        return null;
+      })
+      .filter((m): m is NonNullable<typeof m> => m !== null);
+  }, [categories, sidebarSearch]);
 
   const activeScopeLabel =
     selection.pod_podkategorija ||
@@ -963,9 +1005,207 @@ export function StoreCatalog({
               </div>
             </div>
 
-            {/* Product Grid (Only rendered when category is pressed) */}
+            {/* Product Area: Sticky Left 3-Level Accordion Sidebar (Desktop) + Product Grid */}
             {shouldShowProducts && (
-              <>
+              <div className="flex flex-col lg:flex-row items-start gap-6">
+                {/* Desktop Sticky 3-Level Category Accordion */}
+                <aside
+                  aria-label="Дрво на категории"
+                  data-testid="catalog-left-sidebar"
+                  className="hidden lg:flex flex-col w-72 shrink-0 sticky top-[128px] max-h-[calc(100vh-148px)] rounded-xl bg-[#141210] border border-[#262320] overflow-hidden"
+                >
+                  <div className="p-3.5 border-b border-[#262320] space-y-2.5 shrink-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-base font-bold uppercase tracking-wide text-white">
+                        Категории
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#9B958F] tabular-nums">
+                        {formatCount(totalArticles)} арт.
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <Search
+                        className="w-3.5 h-3.5 text-[#8A837C] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        data-testid="sidebar-category-filter"
+                        value={sidebarSearch}
+                        onChange={(e) => setSidebarSearch(e.target.value)}
+                        placeholder="Филтрирај (пр. тример, цевки)..."
+                        aria-label="Филтрирај дрво на категории"
+                        className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-[#0A0908] border border-[#2C2824] focus:border-[#F26522] text-xs text-white placeholder:text-[#7A746E] outline-none"
+                      />
+                      {sidebarSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setSidebarSearch('')}
+                          aria-label="Исчисти филтер"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-[#9B958F] hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+                    {filteredSidebarCategories.map((main) => {
+                      const isMainOpen =
+                        Boolean(sidebarSearch.trim()) || expandedMain === main.name;
+                      const isMainActive = selection.kategorija === main.name;
+                      const isOwn = main.name === 'Наши производи';
+
+                      return (
+                        <div key={main.name} className="rounded-lg bg-[#0F0D0B] border border-[#221F1C]">
+                          <div className="flex items-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpandedMain(main.name);
+                                onSelectCategory({
+                                  kategorija: main.name,
+                                  podkategorija: '',
+                                  pod_podkategorija: '',
+                                });
+                              }}
+                              className={`flex-1 flex items-center justify-between gap-2 px-3 py-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
+                                isMainActive && !selection.podkategorija
+                                  ? 'text-[#F26522]'
+                                  : isOwn
+                                    ? 'text-[#FF8C52] hover:text-[#F26522]'
+                                    : 'text-white hover:text-[#F26522]'
+                              }`}
+                            >
+                              <span className="truncate">{main.name}</span>
+                              <span className="text-[11px] font-semibold text-[#8A837C] tabular-nums shrink-0">
+                                {formatCount(main.article_count)}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedMain((prev) => (prev === main.name ? '' : main.name))
+                              }
+                              aria-label={`Прошири ${main.name}`}
+                              className="px-2 py-2.5 text-[#8A837C] hover:text-white cursor-pointer"
+                            >
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 transition-transform ${
+                                  isMainOpen ? 'rotate-180' : ''
+                                }`}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </div>
+
+                          {isMainOpen && (
+                            <div className="px-2 pb-2 space-y-0.5 border-t border-[#1F1C19] pt-1.5">
+                              {main.children.map((sub) => {
+                                const isSubOpen =
+                                  Boolean(sidebarSearch.trim()) ||
+                                  (isMainActive && expandedSub === sub.name) ||
+                                  selection.podkategorija === sub.name;
+                                const isSubActive =
+                                  isMainActive && selection.podkategorija === sub.name;
+
+                                return (
+                                  <div key={sub.name}>
+                                    <div className="flex items-center rounded-md hover:bg-[#191613]">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setExpandedMain(main.name);
+                                          setExpandedSub(sub.name);
+                                          onSelectCategory({
+                                            kategorija: main.name,
+                                            podkategorija: sub.name,
+                                            pod_podkategorija: '',
+                                          });
+                                        }}
+                                        className={`flex-1 flex items-baseline justify-between gap-1.5 px-2 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                                          isSubActive && !selection.pod_podkategorija
+                                            ? 'text-[#F26522] font-bold'
+                                            : isSubActive
+                                              ? 'text-white font-semibold'
+                                              : 'text-[#D5CFC9] hover:text-white'
+                                        }`}
+                                      >
+                                        <span className="leading-snug">{sub.name}</span>
+                                        <span className="text-[11px] text-[#7A746E] tabular-nums shrink-0">
+                                          {formatCount(sub.article_count)}
+                                        </span>
+                                      </button>
+                                      {sub.children.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedSub((prev) =>
+                                              prev === sub.name ? '' : sub.name
+                                            )
+                                          }
+                                          aria-label={`Прошири ${sub.name}`}
+                                          className="px-1.5 py-1.5 text-[#7A746E] hover:text-white cursor-pointer shrink-0"
+                                        >
+                                          <ChevronDown
+                                            className={`w-3 h-3 transition-transform ${
+                                              isSubOpen ? 'rotate-180' : ''
+                                            }`}
+                                            aria-hidden="true"
+                                          />
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    {isSubOpen && sub.children.length > 0 && (
+                                      <ul className="pl-3 pr-1 py-1 space-y-0.5 border-l border-[#262320] ml-2.5">
+                                        {sub.children.map((subSub) => {
+                                          const isSubSubActive =
+                                            isSubActive &&
+                                            selection.pod_podkategorija === subSub.name;
+                                          return (
+                                            <li key={subSub.name}>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setExpandedMain(main.name);
+                                                  setExpandedSub(sub.name);
+                                                  onSelectCategory({
+                                                    kategorija: main.name,
+                                                    podkategorija: sub.name,
+                                                    pod_podkategorija: subSub.name,
+                                                  });
+                                                }}
+                                                className={`w-full flex items-baseline justify-between gap-1.5 px-2 py-1 rounded text-left text-[11.5px] transition-colors cursor-pointer ${
+                                                  isSubSubActive
+                                                    ? 'bg-[#F26522]/20 text-[#FF8C52] font-semibold'
+                                                    : 'text-[#9B958F] hover:bg-[#191613] hover:text-white'
+                                                }`}
+                                              >
+                                                <span className="leading-snug">{subSub.name}</span>
+                                                <span className="text-[10.5px] opacity-75 tabular-nums shrink-0">
+                                                  {formatCount(subSub.article_count)}
+                                                </span>
+                                              </button>
+                                            </li>
+                                          );
+                                        })}
+                                      </ul>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </aside>
+
+                {/* Main Product Grid Column */}
+                <div className="flex-1 min-w-0 w-full">
                 {error ? (
                   <div className="rounded-xl bg-[#241614] border border-[#522D28] p-8 text-center">
                     <p className="font-display text-xl uppercase text-[#F59E8B]">
@@ -980,8 +1220,8 @@ export function StoreCatalog({
                     </button>
                   </div>
                 ) : loading ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                    {Array.from({ length: 8 }).map((_, idx) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {Array.from({ length: 6 }).map((_, idx) => (
                       <div
                         key={idx}
                         className="rounded-xl bg-[#141210] border border-[#262320] p-4 animate-pulse"
@@ -1028,7 +1268,7 @@ export function StoreCatalog({
                   <>
                     <div
                       data-testid="product-grid"
-                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"
+                      className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"
                     >
                       {products.map((group) => (
                         <GroupedProductCard
@@ -1106,7 +1346,8 @@ export function StoreCatalog({
                     )}
                   </>
                 )}
-              </>
+                </div>
+              </div>
             )}
           </>
         )}
@@ -1214,11 +1455,49 @@ export function StoreCatalog({
                     </span>
                   </button>
 
-                  {drawerMainNode.children.map((sub) => (
+                  {drawerMainNode.children.length > 6 && (
+                    <div className="relative">
+                      <Search
+                        className="w-4 h-4 text-[#8A837C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        value={drawerSubSearch}
+                        onChange={(e) => setDrawerSubSearch(e.target.value)}
+                        placeholder="Брз филтер (тример, цевки, шраф)..."
+                        aria-label="Филтрирај поткатегории"
+                        className="w-full pl-9 pr-8 py-2.5 rounded-lg bg-[#0A0908] border border-[#2C2824] focus:border-[#F26522] text-sm text-white placeholder:text-[#7A746E] outline-none"
+                      />
+                      {drawerSubSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setDrawerSubSearch('')}
+                          aria-label="Исчисти филтер"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9B958F] hover:text-white cursor-pointer"
+                        >
+                          <X className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {drawerMainNode.children
+                    .filter(
+                      (sub) =>
+                        matchesCategorySearch(sub.name, drawerSubSearch) ||
+                        sub.children.some((ss) =>
+                          matchesCategorySearch(ss.name, drawerSubSearch)
+                        )
+                    )
+                    .map((sub) => (
                     <button
                       key={sub.name}
                       type="button"
-                      onClick={() => setDrawerSubName(sub.name)}
+                      onClick={() => {
+                        setDrawerSubSearch('');
+                        setDrawerSubName(sub.name);
+                      }}
                       className="w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl bg-[#141210] border border-[#262320] text-left text-[15px] font-medium text-[#F5F3F0] cursor-pointer"
                     >
                       <span className="leading-snug">{sub.name}</span>

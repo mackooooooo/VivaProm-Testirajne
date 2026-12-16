@@ -1,3 +1,4 @@
+import { buildSearchText, extractSearchTokens } from '../_shared/search';
 import {
   errorResponse,
   jsonResponse,
@@ -83,23 +84,23 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     }
 
     if (q) {
-      const qUpper = q.toUpperCase();
-      const qLower = q.toLowerCase();
-      whereClauses.push(
-        '(sifra LIKE ? OR slika_kod LIKE ? OR parent_sku LIKE ? OR naziv_mk LIKE ? OR naziv_mk LIKE ? OR naziv_mk LIKE ? OR parent_naziv LIKE ? OR parent_naziv LIKE ? OR parent_naziv LIKE ? OR naz_mat_original LIKE ?)'
-      );
-      bindings.push(
-        `%${q}%`,
-        `%${q}%`,
-        `%${q}%`,
-        `%${q}%`,
-        `%${qUpper}%`,
-        `%${qLower}%`,
-        `%${q}%`,
-        `%${qUpper}%`,
-        `%${qLower}%`,
-        `%${q}%`
-      );
+      const tokens = extractSearchTokens(q);
+      for (const tok of tokens) {
+        const tokUpper = tok.raw.toUpperCase();
+        whereClauses.push(
+          '(search_text LIKE ? OR search_text LIKE ? OR sifra LIKE ? OR slika_kod LIKE ? OR parent_sku LIKE ? OR naziv_mk LIKE ? OR parent_naziv LIKE ? OR naz_mat_original LIKE ?)'
+        );
+        bindings.push(
+          `%${tok.raw}%`,
+          `%${tok.latin}%`,
+          `%${tok.raw}%`,
+          `%${tok.raw}%`,
+          `%${tok.raw}%`,
+          `%${tokUpper}%`,
+          `%${tokUpper}%`,
+          `%${tok.raw}%`
+        );
+      }
     }
 
     const whereSql =
@@ -232,13 +233,24 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       }
     }
 
+    const search_text = buildSearchText([
+      sifra,
+      parent_sku,
+      parent_naziv,
+      naziv_mk,
+      naz_mat_original,
+      varijanta_vrednost,
+      podkategorija,
+      pod_podkategorija,
+    ]);
+
     const insert = await context.env.DB.prepare(
       `INSERT INTO products (
          parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
          varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
          naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-         pod_podkategorija, data_flag, aktiven
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`
+         pod_podkategorija, data_flag, aktiven, search_text
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)`
     )
       .bind(
         parent_sku,
@@ -256,7 +268,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         kategorija,
         podkategorija,
         pod_podkategorija,
-        aktiven
+        aktiven,
+        search_text
       )
       .run();
 

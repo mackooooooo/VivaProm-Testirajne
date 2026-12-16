@@ -1,0 +1,1471 @@
+{
+  "total_parent_articles": 11038,
+  "total_skus": 14997,
+  "multi_variant_articles": 1541,
+  "total_subcategories": 53,
+  "total_sub_subcategories": 214,
+  "categories": [
+    {
+      "name": "Наши производи",
+      "article_count": 34,
+      "sku_count": 50,
+      "children": [
+        {
+          "name": "Бетонски столбови",
+          "article_count": 16,
+          "sku_count": 30,
+          "children": [
+            {
+              "name": "Одрински бетонски столбови",
+              "article_count": 6,
+              "sku_count": 11
+            },
+            {
+              "name": "Оранжериски и фармерски столбови",
+              "article_count": 6,
+              "sku_count": 6
+            },
+            {
+              "name": "Оградни бетонски столбови",
+              "article_count": 2,
+              "sku_count": 7
+            },
+            {
+              "name": "Шпалирски бетонски столбови",
+              "article_count": 2,
+              "sku_count": 6
+            }
+          ]
+        },
+        {
+          "name": "Бетонска галантерија",
+          "article_count": 8,
+          "sku_count": 8,
+          "children": [
+            {
+              "name": "Бетонски чешми",
+              "article_count": 7,
+              "sku_count": 7
+            },
+            {
+              "name": "Бетонски жардињери",
+              "article_count": 1,
+              "sku_count": 1
+            }
+          ]
+        },
+        {
+          "name": "Бекатон и ивичници",
+          "article_count": 5,
+          "sku_count": 5,
+          "children": [
+            {
+              "name": "Бекатон плочи",
+              "article_count": 3,
+              "sku_count": 3
+            },
+            {
+              "name": "Бетонски ивичници",
+              "article_count": 2,
+              "sku_count": 2
+            }
+          ]
+        },
+        {
+          "name": "Бетонски стопи",
+          "article_count": 3,
+          "sku_count": 3,
+          "children": [
+            {
+              "name": "Бетонски стопи",
+              "article_count": 3,
+              "sku_count": 3
+            }
+          ]
+        },
+        {
+          "name": "Бетонски блокови",
+          "article_count": 2,
+          "sku_count": 4,
+          "children": [
+            {
+              "name": "Бетонски блокови 12 и 20",
+              "article_count": 1,
+              "sku_count": 2
+            },
+            {
+              "name": "Бетонски блокови за столб",
+              "article_count": 1,
+              "sku_count": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Железарија",
+      "article_count": 9416,
+      "sku_count": 12979,
+      "children": [
+        {
+          "name": "Бои, лакови и спрејови",
+          "article_count": 631,
+          "sku_count": 721,
+          "children": [
+            {
+              "name": "Бои за метал, дрво и радијатори",
+              "article_count": 273,
+              "sku_count": 312
+            },
+            {
+              "name": "Спрејови (бои, технички, подмачкувачи)",
+              "article_count": 151,
+              "sku_count": 155
+            },
+            {
+              "name": "Основни бои, прајмери, подлоги и разредувачи",
+              "article_count": 88,
+              "sku_count": 97
+            },
+            {
+              "name": "Поликолор, дисперзии и тонери",
+              "article_count": 65,
+              "sku_count": 99
+            },
+            {
+              "name": "Лакови, лазури и заштита за дрво/камен",
+              "article_count": 28,
+              "sku_count": 30
+            },
+            {
+              "name": "Фасадекси, кулир и фасадни премази",
+              "article_count": 26,
+              "sku_count": 28
+            }
+          ]
+        },
+        {
+          "name": "Фитинг и спојки",
+          "article_count": 570,
+          "sku_count": 1118,
+          "children": [
+            {
+              "name": "Штопни, капи, гривни, гумици и дихтунзи",
+              "article_count": 158,
+              "sku_count": 281
+            },
+            {
+              "name": "Муфови, спојки и полуспојки",
+              "article_count": 88,
+              "sku_count": 198
+            },
+            {
+              "name": "Тештеци, рачви и крстови",
+              "article_count": 88,
+              "sku_count": 159
+            },
+            {
+              "name": "Колена",
+              "article_count": 78,
+              "sku_count": 178
+            },
+            {
+              "name": "Брзи спојки и спојки за црева",
+              "article_count": 69,
+              "sku_count": 92
+            },
+            {
+              "name": "Редуцири, холендри и нипли",
+              "article_count": 66,
+              "sku_count": 187
+            },
+            {
+              "name": "Спојки за компресор и плин",
+              "article_count": 23,
+              "sku_count": 23
+            }
+          ]
+        },
+        {
+          "name": "Штекери, прекидачи и приклучоци",
+          "article_count": 566,
+          "sku_count": 619,
+          "children": [
+            {
+              "name": "Штекери (шуко) и индустриски приклучоци",
+              "article_count": 242,
+              "sku_count": 259
+            },
+            {
+              "name": "Прекидачи, тастери, димери и индикатори",
+              "article_count": 155,
+              "sku_count": 156
+            },
+            {
+              "name": "Утикачи, разделници, адаптери и ѕвона",
+              "article_count": 139,
+              "sku_count": 151
+            },
+            {
+              "name": "Модуларни рамки",
+              "article_count": 30,
+              "sku_count": 53
+            }
+          ]
+        },
+        {
+          "name": "Лепаци, силикони, пурпени и траки",
+          "article_count": 546,
+          "sku_count": 610,
+          "children": [
+            {
+              "name": "Фугмаси, глет маси и китови",
+              "article_count": 191,
+              "sku_count": 206
+            },
+            {
+              "name": "Креп, дакт, бандаж и лепливи траки",
+              "article_count": 113,
+              "sku_count": 142
+            },
+            {
+              "name": "Силикони, акрили и мастици",
+              "article_count": 98,
+              "sku_count": 99
+            },
+            {
+              "name": "Лепаци (за плочки, стиропор, дрво и супер лепак)",
+              "article_count": 96,
+              "sku_count": 111
+            },
+            {
+              "name": "Пур пени и чистачи",
+              "article_count": 26,
+              "sku_count": 26
+            },
+            {
+              "name": "Хидроизолација, битумен и течна гума",
+              "article_count": 22,
+              "sku_count": 26
+            }
+          ]
+        },
+        {
+          "name": "Брави, рачки, држачи и оков",
+          "article_count": 537,
+          "sku_count": 658,
+          "children": [
+            {
+              "name": "Држачи (за туш, бања, олуци, алати, греди)",
+              "article_count": 162,
+              "sku_count": 191
+            },
+            {
+              "name": "Брави, цилиндри и катанци",
+              "article_count": 111,
+              "sku_count": 146
+            },
+            {
+              "name": "Рачки за врати, прозорци и мебел",
+              "article_count": 85,
+              "sku_count": 87
+            },
+            {
+              "name": "Ментешеа, шарки, рајбери и клизачи",
+              "article_count": 70,
+              "sku_count": 102
+            },
+            {
+              "name": "Штопери, дихтунзи и галантерија за врати",
+              "article_count": 57,
+              "sku_count": 59
+            },
+            {
+              "name": "Рачки за алати (лопати, чекани, ваљаци)",
+              "article_count": 52,
+              "sku_count": 73
+            }
+          ]
+        },
+        {
+          "name": "ХТЗ и заштитна опрема",
+          "article_count": 506,
+          "sku_count": 534,
+          "children": [
+            {
+              "name": "Работни ракавици",
+              "article_count": 218,
+              "sku_count": 232
+            },
+            {
+              "name": "Работна облека, елеци, кабаници и појаси",
+              "article_count": 109,
+              "sku_count": 112
+            },
+            {
+              "name": "Работни чевли, кондури и чизми",
+              "article_count": 99,
+              "sku_count": 102
+            },
+            {
+              "name": "Маски и респиратори",
+              "article_count": 41,
+              "sku_count": 44
+            },
+            {
+              "name": "Заштитни очила, визири, шлемови и антифони",
+              "article_count": 39,
+              "sku_count": 44
+            }
+          ]
+        },
+        {
+          "name": "Четки, ваљаци и молерски прибор",
+          "article_count": 384,
+          "sku_count": 504,
+          "children": [
+            {
+              "name": "Ваљаци и резерви",
+              "article_count": 188,
+              "sku_count": 212
+            },
+            {
+              "name": "Молерски четки (боја, лак, радијатор)",
+              "article_count": 77,
+              "sku_count": 143
+            },
+            {
+              "name": "Телескопи, кадички, сунѓери и мрежички за боја",
+              "article_count": 51,
+              "sku_count": 66
+            },
+            {
+              "name": "Челични, жичани и месингани четки",
+              "article_count": 36,
+              "sku_count": 45
+            },
+            {
+              "name": "Четки за чистење, авто, ВЦ и оџак",
+              "article_count": 32,
+              "sku_count": 38
+            }
+          ]
+        },
+        {
+          "name": "Електрични и акумулаторски алати",
+          "article_count": 362,
+          "sku_count": 432,
+          "children": [
+            {
+              "name": "Бормашини, хилт и штрафилици",
+              "article_count": 177,
+              "sku_count": 207
+            },
+            {
+              "name": "Батерии, полначи и делови за алати",
+              "article_count": 50,
+              "sku_count": 56
+            },
+            {
+              "name": "Миксери, мешалки и машини за плочки",
+              "article_count": 50,
+              "sku_count": 62
+            },
+            {
+              "name": "Брусилки, шлајфери и полирки",
+              "article_count": 37,
+              "sku_count": 55
+            },
+            {
+              "name": "Компресори, агрегати, перачки и фенови",
+              "article_count": 34,
+              "sku_count": 38
+            },
+            {
+              "name": "Електрични рендиња, глодалици и стругови",
+              "article_count": 14,
+              "sku_count": 14
+            }
+          ]
+        },
+        {
+          "name": "Длета, стеги и рачен алат",
+          "article_count": 360,
+          "sku_count": 421,
+          "children": [
+            {
+              "name": "Сетови рачен алат и механички прибор",
+              "article_count": 118,
+              "sku_count": 136
+            },
+            {
+              "name": "Стеги, менгемиња, дигалки и радапцигери",
+              "article_count": 85,
+              "sku_count": 112
+            },
+            {
+              "name": "Длета, штемајзи, турпии и рачни рендиња",
+              "article_count": 79,
+              "sku_count": 89
+            },
+            {
+              "name": "Скапели, ножеви и секачи",
+              "article_count": 78,
+              "sku_count": 84
+            }
+          ]
+        },
+        {
+          "name": "Осигурачи, табли, дозни и електроприбор",
+          "article_count": 341,
+          "sku_count": 498,
+          "children": [
+            {
+              "name": "Клеми, везици, папучи и заземјување",
+              "article_count": 128,
+              "sku_count": 185
+            },
+            {
+              "name": "Осигурачи, ФИД склопки и контактори",
+              "article_count": 103,
+              "sku_count": 165
+            },
+            {
+              "name": "Батерии (AA/AAA/9V), фасонки и мултиметри",
+              "article_count": 55,
+              "sku_count": 61
+            },
+            {
+              "name": "Разводни табли, ормари и дозни",
+              "article_count": 55,
+              "sku_count": 87
+            }
+          ]
+        },
+        {
+          "name": "Мерни и ѕидарски алати",
+          "article_count": 334,
+          "sku_count": 485,
+          "children": [
+            {
+              "name": "Мистрии, глетарици, шпакли и фангли",
+              "article_count": 119,
+              "sku_count": 189
+            },
+            {
+              "name": "Метра, пантлики и либели",
+              "article_count": 112,
+              "sku_count": 180
+            },
+            {
+              "name": "Пердашки, мастари, висок и стругачи",
+              "article_count": 58,
+              "sku_count": 69
+            },
+            {
+              "name": "Ласери, шублери, маркери и ѕидарски конец",
+              "article_count": 45,
+              "sku_count": 47
+            }
+          ]
+        },
+        {
+          "name": "Дискови, брусни плочи и шмиргла",
+          "article_count": 328,
+          "sku_count": 433,
+          "children": [
+            {
+              "name": "Брусни и резни плочи за метал/камен",
+              "article_count": 128,
+              "sku_count": 164
+            },
+            {
+              "name": "Шмиргла, гланс папир и брусни камења",
+              "article_count": 94,
+              "sku_count": 141
+            },
+            {
+              "name": "Дијамантски дискови и плочи",
+              "article_count": 68,
+              "sku_count": 86
+            },
+            {
+              "name": "Флап, ламелни и полир дискови",
+              "article_count": 38,
+              "sku_count": 42
+            }
+          ]
+        },
+        {
+          "name": "Бургии, круни и битови",
+          "article_count": 294,
+          "sku_count": 630,
+          "children": [
+            {
+              "name": "Бургии за бетон и СДС+",
+              "article_count": 97,
+              "sku_count": 238
+            },
+            {
+              "name": "Бургии за метал (ХСС / Кобалт)",
+              "article_count": 57,
+              "sku_count": 170
+            },
+            {
+              "name": "Битови, нарезници и глодала",
+              "article_count": 54,
+              "sku_count": 71
+            },
+            {
+              "name": "Круни и отворачи",
+              "article_count": 50,
+              "sku_count": 77
+            },
+            {
+              "name": "Скалести бургии и сетови бургии",
+              "article_count": 25,
+              "sku_count": 34
+            },
+            {
+              "name": "Бургии за дрво",
+              "article_count": 8,
+              "sku_count": 29
+            },
+            {
+              "name": "Бургии за плочки и стакло",
+              "article_count": 3,
+              "sku_count": 11
+            }
+          ]
+        },
+        {
+          "name": "Клучеви, гедори и насадки",
+          "article_count": 294,
+          "sku_count": 421,
+          "children": [
+            {
+              "name": "Окасти, вилушкасти и комбинирани клучеви",
+              "article_count": 118,
+              "sku_count": 188
+            },
+            {
+              "name": "Насадки (наставци) и продолжетоци",
+              "article_count": 63,
+              "sku_count": 90
+            },
+            {
+              "name": "Инбус и торкс клучеви",
+              "article_count": 52,
+              "sku_count": 63
+            },
+            {
+              "name": "Гедори и сетови насадки",
+              "article_count": 37,
+              "sku_count": 51
+            },
+            {
+              "name": "Француски, цевни и специјални клучеви",
+              "article_count": 24,
+              "sku_count": 29
+            }
+          ]
+        },
+        {
+          "name": "Шрафови, завртки, типли и шајки",
+          "article_count": 278,
+          "sku_count": 661,
+          "children": [
+            {
+              "name": "Саморезни и лим шрафови",
+              "article_count": 112,
+              "sku_count": 218
+            },
+            {
+              "name": "Подлошки (шајбни)",
+              "article_count": 42,
+              "sku_count": 50
+            },
+            {
+              "name": "Типли и анкери",
+              "article_count": 41,
+              "sku_count": 59
+            },
+            {
+              "name": "Винкли, спојни плочки, куки и носачи за греди",
+              "article_count": 23,
+              "sku_count": 59
+            },
+            {
+              "name": "Брзи шрафови за гипс и турбо шрафови",
+              "article_count": 11,
+              "sku_count": 21
+            },
+            {
+              "name": "Машински завртки",
+              "article_count": 11,
+              "sku_count": 78
+            },
+            {
+              "name": "Навртки, матици и навојни шипки",
+              "article_count": 11,
+              "sku_count": 39
+            },
+            {
+              "name": "Поп-нитни, чивии и зегери",
+              "article_count": 11,
+              "sku_count": 40
+            },
+            {
+              "name": "Шајки и клинци",
+              "article_count": 10,
+              "sku_count": 31
+            },
+            {
+              "name": "Хол и торбан завртки (за дрво)",
+              "article_count": 6,
+              "sku_count": 66
+            }
+          ]
+        },
+        {
+          "name": "Изолација, гипс-картон и кров",
+          "article_count": 244,
+          "sku_count": 284,
+          "children": [
+            {
+              "name": "Кровни материјали (Брамак, керамиди, олуци)",
+              "article_count": 155,
+              "sku_count": 159
+            },
+            {
+              "name": "Стиропор, стиродур и камена волна",
+              "article_count": 57,
+              "sku_count": 90
+            },
+            {
+              "name": "Гипс-картон и профили (UD/CD/UW/CW)",
+              "article_count": 32,
+              "sku_count": 35
+            }
+          ]
+        },
+        {
+          "name": "Вентили",
+          "article_count": 232,
+          "sku_count": 331,
+          "children": [
+            {
+              "name": "Кугла и пропусни вентили",
+              "article_count": 162,
+              "sku_count": 250
+            },
+            {
+              "name": "ЕК, туш, плински и аголни вентили",
+              "article_count": 37,
+              "sku_count": 45
+            },
+            {
+              "name": "Неповратни и сигурносни вентили",
+              "article_count": 33,
+              "sku_count": 36
+            }
+          ]
+        },
+        {
+          "name": "Црева",
+          "article_count": 205,
+          "sku_count": 354,
+          "children": [
+            {
+              "name": "Градинарски и поливни црева",
+              "article_count": 75,
+              "sku_count": 117
+            },
+            {
+              "name": "Водоводни и алкатен црева (Конти / ПЕ)",
+              "article_count": 46,
+              "sku_count": 85
+            },
+            {
+              "name": "Црева за бојлер, батерија и казанче",
+              "article_count": 22,
+              "sku_count": 57
+            },
+            {
+              "name": "Црева за туш",
+              "article_count": 20,
+              "sku_count": 24
+            },
+            {
+              "name": "Црева за компресор и воздух",
+              "article_count": 14,
+              "sku_count": 21
+            },
+            {
+              "name": "Црева за перална и сифон",
+              "article_count": 9,
+              "sku_count": 12
+            },
+            {
+              "name": "Ребрасти, дренажни, вагрес и бужир црева",
+              "article_count": 8,
+              "sku_count": 16
+            },
+            {
+              "name": "Црева за аспиратор и вентилација",
+              "article_count": 6,
+              "sku_count": 16
+            },
+            {
+              "name": "Усисни, ватрогасни и технички црева",
+              "article_count": 4,
+              "sku_count": 5
+            },
+            {
+              "name": "Црева за плин и заварување",
+              "article_count": 1,
+              "sku_count": 1
+            }
+          ]
+        },
+        {
+          "name": "Клешти",
+          "article_count": 201,
+          "sku_count": 244,
+          "children": [
+            {
+              "name": "Комбинирани, шпицангли и цвицангли",
+              "article_count": 78,
+              "sku_count": 89
+            },
+            {
+              "name": "Клешти за плочки, нитни и арматура",
+              "article_count": 62,
+              "sku_count": 79
+            },
+            {
+              "name": "Папагалки, ролцангли и моторцангли",
+              "article_count": 43,
+              "sku_count": 58
+            },
+            {
+              "name": "Клешти за кабли, кримпање и зегер",
+              "article_count": 18,
+              "sku_count": 18
+            }
+          ]
+        },
+        {
+          "name": "Кабли, продолжни кабли и канали",
+          "article_count": 195,
+          "sku_count": 283,
+          "children": [
+            {
+              "name": "Продолжни кабли и моталици",
+              "article_count": 86,
+              "sku_count": 129
+            },
+            {
+              "name": "Инсталациони кабли и жици (ПГП, ПП/Ј)",
+              "article_count": 62,
+              "sku_count": 99
+            },
+            {
+              "name": "Антенски, УТП и специјални кабли",
+              "article_count": 24,
+              "sku_count": 25
+            },
+            {
+              "name": "Канали за кабли (каналици)",
+              "article_count": 23,
+              "sku_count": 30
+            }
+          ]
+        },
+        {
+          "name": "Шрафцигери и фазомери",
+          "article_count": 191,
+          "sku_count": 210,
+          "children": [
+            {
+              "name": "Шрафцигери (крстасти, равни и торкс)",
+              "article_count": 137,
+              "sku_count": 155
+            },
+            {
+              "name": "Фазомери и испитувачи на напон",
+              "article_count": 28,
+              "sku_count": 29
+            },
+            {
+              "name": "Сетови шрафцигери",
+              "article_count": 26,
+              "sku_count": 26
+            }
+          ]
+        },
+        {
+          "name": "Пиштоли и апликатори",
+          "article_count": 188,
+          "sku_count": 212,
+          "children": [
+            {
+              "name": "Пиштоли за силикон и пурпена",
+              "article_count": 61,
+              "sku_count": 67
+            },
+            {
+              "name": "Хефталици, спајалици и муниција",
+              "article_count": 61,
+              "sku_count": 74
+            },
+            {
+              "name": "Пиштоли за топол лепак и поп-нитни",
+              "article_count": 29,
+              "sku_count": 31
+            },
+            {
+              "name": "Пиштоли за фарбање и шприцови",
+              "article_count": 14,
+              "sku_count": 16
+            },
+            {
+              "name": "Пиштоли за компресор, дување и пумпање",
+              "article_count": 12,
+              "sku_count": 12
+            },
+            {
+              "name": "Пиштоли за полевање и вода",
+              "article_count": 11,
+              "sku_count": 12
+            }
+          ]
+        },
+        {
+          "name": "Сифони, бојлери и филтри за вода",
+          "article_count": 182,
+          "sku_count": 228,
+          "children": [
+            {
+              "name": "Сифони и сливници",
+              "article_count": 92,
+              "sku_count": 114
+            },
+            {
+              "name": "Филтри за вода, водомери и регулатори",
+              "article_count": 47,
+              "sku_count": 70
+            },
+            {
+              "name": "Бојлери, грејачи и термостати",
+              "article_count": 43,
+              "sku_count": 44
+            }
+          ]
+        },
+        {
+          "name": "Градежни материјали и суви смеши",
+          "article_count": 178,
+          "sku_count": 199,
+          "children": [
+            {
+              "name": "Цемент, малтер, гипс и суви смеши",
+              "article_count": 106,
+              "sku_count": 116
+            },
+            {
+              "name": "Блокови, тули, И-тонг и оџаци",
+              "article_count": 72,
+              "sku_count": 83
+            }
+          ]
+        },
+        {
+          "name": "Цевки",
+          "article_count": 160,
+          "sku_count": 276,
+          "children": [
+            {
+              "name": "ПВЦ канализациони и ПЕ цевки",
+              "article_count": 119,
+              "sku_count": 222
+            },
+            {
+              "name": "Ребрасти, дренажни и бакарни цевки",
+              "article_count": 25,
+              "sku_count": 26
+            },
+            {
+              "name": "ППР водоводни цевки",
+              "article_count": 16,
+              "sku_count": 28
+            }
+          ]
+        },
+        {
+          "name": "Пумпи и хидрофори",
+          "article_count": 158,
+          "sku_count": 173,
+          "children": [
+            {
+              "name": "Хидрофори, боци и пресостати",
+              "article_count": 52,
+              "sku_count": 57
+            },
+            {
+              "name": "Површински, моторни, циркулациони и соларни пумпи",
+              "article_count": 51,
+              "sku_count": 55
+            },
+            {
+              "name": "Рачни, ножни, за уље и авто пумпи",
+              "article_count": 35,
+              "sku_count": 35
+            },
+            {
+              "name": "Потопни, дренажни и фонтански пумпи",
+              "article_count": 11,
+              "sku_count": 11
+            },
+            {
+              "name": "Прскалки-пумпи (грбни и рачни)",
+              "article_count": 9,
+              "sku_count": 15
+            }
+          ]
+        },
+        {
+          "name": "Макази и ножици",
+          "article_count": 156,
+          "sku_count": 173,
+          "children": [
+            {
+              "name": "Макази за лозје, гранки и кроење",
+              "article_count": 85,
+              "sku_count": 93
+            },
+            {
+              "name": "Макази за ПВЦ цевки, кабли и универзални",
+              "article_count": 30,
+              "sku_count": 36
+            },
+            {
+              "name": "Макази за лим, метал и арматура",
+              "article_count": 28,
+              "sku_count": 29
+            },
+            {
+              "name": "Макази за жива ограда и трева",
+              "article_count": 13,
+              "sku_count": 15
+            }
+          ]
+        },
+        {
+          "name": "Тркала, ланци, сајли и јажиња",
+          "article_count": 150,
+          "sku_count": 222,
+          "children": [
+            {
+              "name": "Тркала (ротациони, за мебел, за колички)",
+              "article_count": 51,
+              "sku_count": 62
+            },
+            {
+              "name": "Челични сајли, карабинери и жабици",
+              "article_count": 51,
+              "sku_count": 83
+            },
+            {
+              "name": "Јажиња, коноп, шпанери и ремени",
+              "article_count": 30,
+              "sku_count": 44
+            },
+            {
+              "name": "Ланци и синџири",
+              "article_count": 18,
+              "sku_count": 33
+            }
+          ]
+        },
+        {
+          "name": "Чекани, секири и пајсери",
+          "article_count": 135,
+          "sku_count": 194,
+          "children": [
+            {
+              "name": "Чекани и токмаци (браварски, гумени, ѕидарски)",
+              "article_count": 91,
+              "sku_count": 131
+            },
+            {
+              "name": "Секири, сатари и цепелини",
+              "article_count": 34,
+              "sku_count": 47
+            },
+            {
+              "name": "Пајсери и ќускии",
+              "article_count": 10,
+              "sku_count": 16
+            }
+          ]
+        },
+        {
+          "name": "Метали и профили",
+          "article_count": 128,
+          "sku_count": 304,
+          "children": [
+            {
+              "name": "Профили, флах, УНП и лимови",
+              "article_count": 79,
+              "sku_count": 235
+            },
+            {
+              "name": "Арматура и бетонско железо",
+              "article_count": 27,
+              "sku_count": 43
+            },
+            {
+              "name": "Жици (поцинковани, палени, пластифицирани)",
+              "article_count": 12,
+              "sku_count": 16
+            },
+            {
+              "name": "Услуги и обработка",
+              "article_count": 10,
+              "sku_count": 10
+            }
+          ]
+        },
+        {
+          "name": "Рачни пили и гер кутии",
+          "article_count": 109,
+          "sku_count": 138,
+          "children": [
+            {
+              "name": "Рачни пили за дрво, гипс и и-тонг",
+              "article_count": 74,
+              "sku_count": 100
+            },
+            {
+              "name": "Бонсек пили и рамови",
+              "article_count": 21,
+              "sku_count": 24
+            },
+            {
+              "name": "Гер кутии за аголно сечење",
+              "article_count": 8,
+              "sku_count": 8
+            },
+            {
+              "name": "Пили за гранки и овоштарство",
+              "article_count": 6,
+              "sku_count": 6
+            }
+          ]
+        },
+        {
+          "name": "Заварување и лемење",
+          "article_count": 90,
+          "sku_count": 125,
+          "children": [
+            {
+              "name": "Апарати за заварување и електроди",
+              "article_count": 28,
+              "sku_count": 45
+            },
+            {
+              "name": "Лемилици, калај и плински бренери",
+              "article_count": 28,
+              "sku_count": 33
+            },
+            {
+              "name": "Масла, мазива, мазалици и пневматика",
+              "article_count": 22,
+              "sku_count": 30
+            },
+            {
+              "name": "Жица за заварување (CO2/MIG) и дизни",
+              "article_count": 12,
+              "sku_count": 17
+            }
+          ]
+        },
+        {
+          "name": "Циркулари, убодни и сабјести пили",
+          "article_count": 74,
+          "sku_count": 95,
+          "children": [
+            {
+              "name": "Убодни пили",
+              "article_count": 44,
+              "sku_count": 55
+            },
+            {
+              "name": "Циркуларни и герунг пили",
+              "article_count": 17,
+              "sku_count": 19
+            },
+            {
+              "name": "Листови за убодни, сабјести и бонсек пили",
+              "article_count": 12,
+              "sku_count": 20
+            },
+            {
+              "name": "Сабјести (реципрочни) пили",
+              "article_count": 1,
+              "sku_count": 1
+            }
+          ]
+        },
+        {
+          "name": "Дрвена граѓа и плочи",
+          "article_count": 46,
+          "sku_count": 119,
+          "children": [
+            {
+              "name": "Греди, летви, даски и ОСБ плочи",
+              "article_count": 46,
+              "sku_count": 119
+            }
+          ]
+        },
+        {
+          "name": "Останато",
+          "article_count": 37,
+          "sku_count": 42,
+          "children": [
+            {
+              "name": "За проверка",
+              "article_count": 37,
+              "sku_count": 42
+            }
+          ]
+        },
+        {
+          "name": "Моторни пили (Моторки) и ланци",
+          "article_count": 26,
+          "sku_count": 28,
+          "children": [
+            {
+              "name": "Бензински и батериски моторни пили",
+              "article_count": 10,
+              "sku_count": 10
+            },
+            {
+              "name": "Електрични моторни пили и пили за жива ограда",
+              "article_count": 7,
+              "sku_count": 7
+            },
+            {
+              "name": "Ланци за моторни пили",
+              "article_count": 6,
+              "sku_count": 8
+            },
+            {
+              "name": "Мачеви и делови за моторни пили",
+              "article_count": 3,
+              "sku_count": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Дом и Градина",
+      "article_count": 1588,
+      "sku_count": 1968,
+      "children": [
+        {
+          "name": "Батерии, славини и чешми",
+          "article_count": 237,
+          "sku_count": 245,
+          "children": [
+            {
+              "name": "Кујнски и лавабо батерии",
+              "article_count": 154,
+              "sku_count": 159
+            },
+            {
+              "name": "Славини и чешми",
+              "article_count": 46,
+              "sku_count": 49
+            },
+            {
+              "name": "Туш и бањски батерии",
+              "article_count": 22,
+              "sku_count": 22
+            },
+            {
+              "name": "Клунови, аератори, мешачи и резервни делови",
+              "article_count": 15,
+              "sku_count": 15
+            }
+          ]
+        },
+        {
+          "name": "Подови, плочки и лајсни",
+          "article_count": 200,
+          "sku_count": 232,
+          "children": [
+            {
+              "name": "Ламинат и подлоги",
+              "article_count": 65,
+              "sku_count": 66
+            },
+            {
+              "name": "Лајсни (алуминиумски, преодни, за плочки и ламинат)",
+              "article_count": 55,
+              "sku_count": 63
+            },
+            {
+              "name": "Стиропорни лајсни, агли и декоративни панели",
+              "article_count": 48,
+              "sku_count": 55
+            },
+            {
+              "name": "Керамички плочки, крстчиња и нивелатори",
+              "article_count": 32,
+              "sku_count": 48
+            }
+          ]
+        },
+        {
+          "name": "Кутии, организација и домаќинство",
+          "article_count": 189,
+          "sku_count": 240,
+          "children": [
+            {
+              "name": "Чистење (правосмукалки, џогери, метли, кофи)",
+              "article_count": 77,
+              "sku_count": 96
+            },
+            {
+              "name": "Домаќинство, кујна, ваги и мали апарати",
+              "article_count": 57,
+              "sku_count": 75
+            },
+            {
+              "name": "Кутии за алат, шрафови и организатори",
+              "article_count": 41,
+              "sku_count": 55
+            },
+            {
+              "name": "Авто опрема и заштита од штетници",
+              "article_count": 14,
+              "sku_count": 14
+            }
+          ]
+        },
+        {
+          "name": "Градинарски рачен алат",
+          "article_count": 188,
+          "sku_count": 212,
+          "children": [
+            {
+              "name": "Лопати, ашови и вили",
+              "article_count": 51,
+              "sku_count": 56
+            },
+            {
+              "name": "Мотики, гребла, копачи и крампови",
+              "article_count": 50,
+              "sku_count": 62
+            },
+            {
+              "name": "Колички (градежни и градинарски)",
+              "article_count": 45,
+              "sku_count": 47
+            },
+            {
+              "name": "Коси, српови, сорови и бабици",
+              "article_count": 34,
+              "sku_count": 38
+            },
+            {
+              "name": "Градинарски прибор (калемење, штипалки за лозје)",
+              "article_count": 8,
+              "sku_count": 9
+            }
+          ]
+        },
+        {
+          "name": "Осветлување и сијалици",
+          "article_count": 178,
+          "sku_count": 234,
+          "children": [
+            {
+              "name": "Сијалици (ЛЕД, штедливи, халогени)",
+              "article_count": 91,
+              "sku_count": 128
+            },
+            {
+              "name": "ЛЕД панели, плафоњерки и лустери",
+              "article_count": 35,
+              "sku_count": 50
+            },
+            {
+              "name": "Рефлектори и соларно осветлување",
+              "article_count": 27,
+              "sku_count": 30
+            },
+            {
+              "name": "Фенери, челни и работни ламби",
+              "article_count": 25,
+              "sku_count": 26
+            }
+          ]
+        },
+        {
+          "name": "Наводнување и двор",
+          "article_count": 133,
+          "sku_count": 163,
+          "children": [
+            {
+              "name": "Оградни панели и дворна опрема",
+              "article_count": 75,
+              "sku_count": 96
+            },
+            {
+              "name": "Прскалки, оросувачи и капалки (Агродрип)",
+              "article_count": 58,
+              "sku_count": 67
+            }
+          ]
+        },
+        {
+          "name": "Греење и вентилација",
+          "article_count": 119,
+          "sku_count": 171,
+          "children": [
+            {
+              "name": "Ќумци, колена и розети за печки",
+              "article_count": 42,
+              "sku_count": 62
+            },
+            {
+              "name": "Греалки, тајфуни, печки и радијатори",
+              "article_count": 37,
+              "sku_count": 62
+            },
+            {
+              "name": "Вентилатори и вентилациони решетки",
+              "article_count": 24,
+              "sku_count": 30
+            },
+            {
+              "name": "Опрема за подно греење и колектори",
+              "article_count": 16,
+              "sku_count": 17
+            }
+          ]
+        },
+        {
+          "name": "Мрежи и фолии",
+          "article_count": 101,
+          "sku_count": 167,
+          "children": [
+            {
+              "name": "Оградни, плетени, биговани и хексагон мрежи",
+              "article_count": 38,
+              "sku_count": 59
+            },
+            {
+              "name": "Фолии, церади и градежен најлон",
+              "article_count": 37,
+              "sku_count": 61
+            },
+            {
+              "name": "Мрежи за сенка, комарци и вештачки мрежи",
+              "article_count": 17,
+              "sku_count": 27
+            },
+            {
+              "name": "Арматурни и фасадни мрежи",
+              "article_count": 9,
+              "sku_count": 20
+            }
+          ]
+        },
+        {
+          "name": "Санитарија и бања",
+          "article_count": 99,
+          "sku_count": 111,
+          "children": [
+            {
+              "name": "Туш слушалки, системи и кабини",
+              "article_count": 46,
+              "sku_count": 47
+            },
+            {
+              "name": "ВЦ шољи, даски, котлиња и пловци",
+              "article_count": 30,
+              "sku_count": 34
+            },
+            {
+              "name": "Умивалници, ормарчиња и огледала",
+              "article_count": 23,
+              "sku_count": 30
+            }
+          ]
+        },
+        {
+          "name": "Тримери и делови за тримери",
+          "article_count": 82,
+          "sku_count": 104,
+          "children": [
+            {
+              "name": "Моторни, електрични и акумулаторски тримери",
+              "article_count": 34,
+              "sku_count": 35
+            },
+            {
+              "name": "Конец за тример",
+              "article_count": 23,
+              "sku_count": 43
+            },
+            {
+              "name": "Глави за тример",
+              "article_count": 21,
+              "sku_count": 22
+            },
+            {
+              "name": "Ножеви, стартери и делови за тримери",
+              "article_count": 4,
+              "sku_count": 4
+            }
+          ]
+        },
+        {
+          "name": "Косилки и градинарски машини",
+          "article_count": 33,
+          "sku_count": 45,
+          "children": [
+            {
+              "name": "Косилки за трева и ножеви за косилки",
+              "article_count": 28,
+              "sku_count": 40
+            },
+            {
+              "name": "Мотокултиватори, фрези и дувачи за лисја",
+              "article_count": 5,
+              "sku_count": 5
+            }
+          ]
+        },
+        {
+          "name": "Скали и мердевини",
+          "article_count": 29,
+          "sku_count": 44,
+          "children": [
+            {
+              "name": "Алуминиумски, троделни и домашни скали",
+              "article_count": 29,
+              "sku_count": 44
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

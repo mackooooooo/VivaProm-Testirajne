@@ -1,3 +1,4 @@
+import { extractSearchTokens } from './_shared/search';
 import {
   errorResponse,
   jsonResponse,
@@ -58,36 +59,32 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     }
 
     if (q) {
-      const qUpper = q.toUpperCase();
-      const qLower = q.toLowerCase();
-      whereClauses.push(
-        `(
-          sifra LIKE ? OR
-          parent_sku LIKE ? OR
-          parent_naziv LIKE ? OR
-          parent_naziv LIKE ? OR
-          parent_naziv LIKE ? OR
-          naziv_mk LIKE ? OR
-          naziv_mk LIKE ? OR
-          naziv_mk LIKE ? OR
-          naz_mat_original LIKE ? OR
-          varijanta_vrednost LIKE ? OR
-          varijanta_vrednost LIKE ?
-        )`
-      );
-      bindings.push(
-        `%${q}%`,
-        `%${q}%`,
-        `%${q}%`,
-        `%${qUpper}%`,
-        `%${qLower}%`,
-        `%${q}%`,
-        `%${qUpper}%`,
-        `%${qLower}%`,
-        `%${q}%`,
-        `%${q}%`,
-        `%${qUpper}%`
-      );
+      const tokens = extractSearchTokens(q);
+      for (const tok of tokens) {
+        const tokUpper = tok.raw.toUpperCase();
+        whereClauses.push(
+          `(
+            search_text LIKE ? OR
+            search_text LIKE ? OR
+            sifra LIKE ? OR
+            parent_sku LIKE ? OR
+            parent_naziv LIKE ? OR
+            naziv_mk LIKE ? OR
+            naz_mat_original LIKE ? OR
+            varijanta_vrednost LIKE ?
+          )`
+        );
+        bindings.push(
+          `%${tok.raw}%`,
+          `%${tok.latin}%`,
+          `%${tok.raw}%`,
+          `%${tok.raw}%`,
+          `%${tokUpper}%`,
+          `%${tokUpper}%`,
+          `%${tok.raw}%`,
+          `%${tokUpper}%`
+        );
+      }
     }
 
     const whereSql = `WHERE ${whereClauses.join(' AND ')}`;

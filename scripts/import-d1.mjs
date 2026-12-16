@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Converts vivaprom_products_v2.csv into safe batched SQL files for Cloudflare D1
- * (50 rows per INSERT OR IGNORE statement, 1000 rows per file) and optionally
- * recreates the products table + imports all batch files via `npx wrangler d1 execute`.
+ * Converts vivaprom_products_v3.csv into safe batched SQL files for Cloudflare D1
+ * (50 rows per INSERT OR IGNORE statement, 1000 rows per file), computes bidirectional
+ * Cyrillic + Latin `search_text`, sets ERP accounting lines ("Услуги и обработка") to
+ * aktiven = 0, and optionally recreates the products table + imports all batch files
+ * via `wrangler d1 execute`.
  *
  * Usage:
  *   node scripts/import-d1.mjs                 # generate SQL batches only
@@ -22,6 +24,8 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 
 const CSV_CANDIDATES = [
+  path.join(ROOT_DIR, 'vivaprom_products_v3.csv'),
+  path.join(ROOT_DIR, 'articles', 'vivaprom_products_v3.csv'),
   path.join(ROOT_DIR, 'vivaprom_products_v2.csv'),
   path.join(ROOT_DIR, 'articles', 'vivaprom_products_v2.csv'),
 ];
@@ -31,6 +35,59 @@ const SCHEMA_FILE = path.join(ROOT_DIR, 'schema.sql');
 const DB_NAME = 'vivaprom-db';
 const ROWS_PER_INSERT = 50;
 const INSERTS_PER_FILE = 20; // 1,000 rows per batch SQL file
+
+const CYR_TO_LAT_SIMPLE = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', ѓ: 'gj', е: 'e', ж: 'z', з: 'z',
+  ѕ: 'dz', и: 'i', ј: 'j', к: 'k', л: 'l', љ: 'lj', м: 'm', н: 'n', њ: 'nj',
+  о: 'o', п: 'p', р: 'r', с: 's', т: 't', ќ: 'kj', у: 'u', ф: 'f', х: 'h',
+  ц: 'c', ч: 'c', џ: 'dz', ш: 's', ђ: 'dj', ћ: 'c', й: 'j', щ: 'st', ъ: 'a',
+  ь: '', ю: 'ju', я: 'ja', č: 'c', ć: 'c', š: 's', ž: 'z', đ: 'dj',
+};
+
+const CYR_TO_LAT_DIGRAPH = {
+  ...CYR_TO_LAT_SIMPLE,
+  ж: 'zh',
+  ч: 'ch',
+  ш: 'sh',
+  č: 'ch',
+  š: 'sh',
+  ž: 'zh',
+};
+
+function toSimpleLatin(input) {
+  const lower = String(input || '').toLowerCase();
+  let out = '';
+  for (const ch of lower) {
+    out += CYR_TO_LAT_SIMPLE[ch] ?? ch;
+  }
+  return out
+    .replace(/sh/g, 's')
+    .replace(/ch/g, 'c')
+    .replace(/zh/g, 'z')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function toDigraphLatin(input) {
+  const lower = String(input || '').toLowerCase();
+  let out = '';
+  for (const ch of lower) {
+    out += CYR_TO_LAT_DIGRAPH[ch] ?? ch;
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+function buildSearchText(parts) {
+  const raw = parts
+    .map((p) => String(p || '').trim())
+    .filter(Boolean)
+    .join(' ');
+  if (!raw) return '';
+  const lower = raw.toLowerCase().replace(/\s+/g, ' ').trim();
+  const simpleLat = toSimpleLatin(lower);
+  const digraphLat = toDigraphLatin(lower);
+  return Array.from(new Set([lower, simpleLat, digraphLat])).join(' | ');
+}
 
 function parseCSV(text) {
   const rows = [];
@@ -99,12 +156,13 @@ function findCsvPath() {
     if (fs.existsSync(candidate)) return candidate;
   }
   throw new Error(
-    `vivaprom_products_v2.csv not found. Checked:\n${CSV_CANDIDATES.join('\n')}`
+    `vivaprom_products_v3.csv not found. Checked:\n${CSV_CANDIDATES.join('\n')}`
   );
 }
 
 function generateBatches() {
   const csvPath = findCsvPath();
+  console.log(`Reading catalog CSV: ${path.relative(ROOT_DIR, csvPath)}`);
   let raw = fs.readFileSync(csvPath, 'utf8');
   if (raw.charCodeAt(0) === 0xfeff) {
     raw = raw.slice(1);
@@ -145,6 +203,7 @@ function generateBatches() {
   }
   fs.mkdirSync(BATCH_DIR, { recursive: true });
 
+  let inactiveAccounting = 0;
   const insertStatements = [];
   for (let i = 0; i < dataRows.length; i += ROWS_PER_INSERT) {
     const chunk = dataRows.slice(i, i + ROWS_PER_INSERT);
@@ -167,12 +226,29 @@ function generateBatches() {
         const pod_podkategorija = String(r[idx.pod_podkategorija] ?? '').trim();
         const data_flag = String(r[idx.data_flag] ?? '').trim();
 
-        return `(${sqlString(parent_sku)}, ${sqlString(parent_naziv)}, ${ima_varijanti}, ${broj_varijanti}, ${sqlString(varijanta_tip)}, ${sqlString(varijanta_vrednost)}, ${sqlString(sifra)}, ${sqlString(slika_kod)}, ${sqlString(image_filename)}, ${sqlString(naziv_mk)}, ${sqlString(naz_mat_original)}, ${prodcenad}, ${sqlString(kategorija)}, ${sqlString(podkategorija)}, ${sqlString(pod_podkategorija)}, ${sqlString(data_flag)}, 1)`;
+        const isAccountingService =
+          pod_podkategorija === 'Услуги и обработка' ||
+          podkategorija === 'Услуги и обработка';
+        const aktiven = isAccountingService ? 0 : 1;
+        if (isAccountingService) inactiveAccounting++;
+
+        const search_text = buildSearchText([
+          sifra,
+          parent_sku,
+          parent_naziv,
+          naziv_mk,
+          naz_mat_original,
+          varijanta_vrednost,
+          podkategorija,
+          pod_podkategorija,
+        ]);
+
+        return `(${sqlString(parent_sku)}, ${sqlString(parent_naziv)}, ${ima_varijanti}, ${broj_varijanti}, ${sqlString(varijanta_tip)}, ${sqlString(varijanta_vrednost)}, ${sqlString(sifra)}, ${sqlString(slika_kod)}, ${sqlString(image_filename)}, ${sqlString(naziv_mk)}, ${sqlString(naz_mat_original)}, ${prodcenad}, ${sqlString(kategorija)}, ${sqlString(podkategorija)}, ${sqlString(pod_podkategorija)}, ${sqlString(data_flag)}, ${aktiven}, ${sqlString(search_text)})`;
       })
       .join(',\n');
 
     insertStatements.push(
-      `INSERT OR IGNORE INTO products (parent_sku, parent_naziv, ima_varijanti, broj_varijanti, varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename, naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija, pod_podkategorija, data_flag, aktiven) VALUES\n${valuesSql};`
+      `INSERT OR IGNORE INTO products (parent_sku, parent_naziv, ima_varijanti, broj_varijanti, varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename, naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija, pod_podkategorija, data_flag, aktiven, search_text) VALUES\n${valuesSql};`
     );
   }
 
@@ -186,7 +262,7 @@ function generateBatches() {
     batchFiles.push(filePath);
   }
 
-  const combinedPath = path.join(BATCH_DIR, 'all_products_v2.sql');
+  const combinedPath = path.join(BATCH_DIR, 'all_products_v3.sql');
   const combinedSql = insertStatements.join('\n\n') + '\n';
   fs.writeFileSync(combinedPath, combinedSql, 'utf8');
   const md5 = crypto
@@ -195,12 +271,17 @@ function generateBatches() {
     .digest('hex');
 
   console.log(
-    `Generated ${batchFiles.length} SQL batch files for ${dataRows.length} v2 rows in ${path.relative(ROOT_DIR, BATCH_DIR)} (combined md5: ${md5})`
+    `Generated ${batchFiles.length} SQL batch files for ${dataRows.length} v3 rows (${inactiveAccounting} ERP service rows set to aktiven=0) in ${path.relative(ROOT_DIR, BATCH_DIR)} (md5: ${md5})`
   );
   return { totalRows: dataRows.length, batchFiles, combinedPath, md5 };
 }
 
-function runWrangler(args) {
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function runWrangler(args, maxAttempts = 5) {
+  const env = { ...process.env, WRANGLER_HIDE_BANNER: 'true' };
   const wranglerBin = path.join(
     ROOT_DIR,
     'node_modules',
@@ -208,18 +289,30 @@ function runWrangler(args) {
     'bin',
     'wrangler.js'
   );
-  if (fs.existsSync(wranglerBin)) {
-    execFileSync(process.execPath, [wranglerBin, ...args], {
-      cwd: ROOT_DIR,
-      stdio: 'inherit',
-    });
-    return;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      if (fs.existsSync(wranglerBin)) {
+        execFileSync(process.execPath, [wranglerBin, ...args], {
+          cwd: ROOT_DIR,
+          stdio: 'inherit',
+          env,
+        });
+        return;
+      }
+      execFileSync('npx', ['wrangler', ...args], {
+        cwd: ROOT_DIR,
+        stdio: 'inherit',
+        shell: process.platform === 'win32',
+        env,
+      });
+      return;
+    } catch (err) {
+      if (attempt >= maxAttempts) throw err;
+      const waitMs = attempt * 3000;
+      console.warn(`  [Retry ${attempt}/${maxAttempts - 1}] Wrangler command failed, retrying in ${waitMs / 1000}s...`);
+      sleepSync(waitMs);
+    }
   }
-  execFileSync('npx', ['wrangler', ...args], {
-    cwd: ROOT_DIR,
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
-  });
 }
 
 function executeTarget(targetFlag, batchFiles) {
@@ -239,7 +332,7 @@ function executeTarget(targetFlag, batchFiles) {
     console.log(`[${targetFlag}] Importing ${i + 1}/${batchFiles.length}: ${path.basename(file)}`);
     runWrangler(['d1', 'execute', DB_NAME, targetFlag, '--yes', '--file', file]);
   }
-  console.log(`[${targetFlag}] Verifying v2 counts...`);
+  console.log(`[${targetFlag}] Verifying v3 counts...`);
   runWrangler([
     'd1',
     'execute',
@@ -247,7 +340,7 @@ function executeTarget(targetFlag, batchFiles) {
     targetFlag,
     '--yes',
     '--command',
-    'SELECT COUNT(*) AS total_skus, COUNT(DISTINCT parent_sku) AS total_parent_articles FROM products; SELECT kategorija, COUNT(DISTINCT parent_sku) AS article_count, COUNT(*) AS sku_count FROM products GROUP BY kategorija;',
+    'SELECT COUNT(*) AS total_skus, COUNT(DISTINCT parent_sku) AS total_parent_articles, COUNT(DISTINCT podkategorija) AS total_subcategories, COUNT(DISTINCT pod_podkategorija) AS total_sub_subcategories, SUM(CASE WHEN aktiven = 1 THEN 1 ELSE 0 END) AS active_skus FROM products; SELECT kategorija, COUNT(DISTINCT parent_sku) AS article_count, COUNT(*) AS sku_count FROM products GROUP BY kategorija;',
   ]);
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -7,6 +7,7 @@ import {
   Layers,
   Menu,
   Phone,
+  Search,
   ShoppingCart,
   Star,
   X,
@@ -14,7 +15,7 @@ import {
 import { BUSINESS_CONFIG } from '../config/business';
 import { useCart } from '../context/CartContext';
 import type { CategorySelection, MainCategoryNode } from '../types/store';
-import { formatCount } from '../utils/storeLogic';
+import { formatCount, matchesCategorySearch } from '../utils/storeLogic';
 
 interface NavbarProps {
   categories: MainCategoryNode[];
@@ -41,9 +42,14 @@ export function Navbar({
 }: NavbarProps) {
   const { summary, openDrawer, cartPulse } = useCart();
   const [openDept, setOpenDept] = useState<string | null>(null);
+  const [megaFilter, setMegaFilter] = useState<string>('');
   const [mobileOpen, setMobileOpen] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
   const headerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    setMegaFilter('');
+  }, [openDept]);
 
   const clearCloseTimer = () => {
     if (closeTimerRef.current !== null) {
@@ -94,6 +100,30 @@ export function Navbar({
   };
 
   const activeMegaNode = categories.find((c) => c.name === openDept) ?? null;
+
+  const filteredMegaChildren = useMemo(() => {
+    if (!activeMegaNode) return [];
+    const term = megaFilter.trim();
+    if (!term) return activeMegaNode.children;
+    return activeMegaNode.children
+      .map((sub) => {
+        const subMatch = matchesCategorySearch(sub.name, term);
+        const matchingKids = sub.children.filter((ss) =>
+          matchesCategorySearch(ss.name, term)
+        );
+        if (subMatch) return sub;
+        if (matchingKids.length > 0) {
+          return { ...sub, children: matchingKids };
+        }
+        return null;
+      })
+      .filter((s): s is NonNullable<typeof s> => s !== null);
+  }, [activeMegaNode, megaFilter]);
+
+  const activeMegaSubSubTotal = useMemo(() => {
+    if (!activeMegaNode) return 0;
+    return activeMegaNode.children.reduce((acc, s) => acc + s.children.length, 0);
+  }, [activeMegaNode]);
 
   return (
     <header
@@ -269,7 +299,7 @@ export function Navbar({
           </a>
         </div>
 
-        {/* Multi-Column Scrollable Mega-Menu Panel (Bigger Readable Typography) */}
+        {/* Multi-Column Scrollable Mega-Menu Panel (Optimized for 53 Subcategories / 214 Sub-Subcategories) */}
         {activeMegaNode && (
           <div
             role="region"
@@ -277,11 +307,11 @@ export function Navbar({
             data-testid="desktop-mega-menu"
             onMouseEnter={clearCloseTimer}
             onMouseLeave={scheduleClose}
-            className="absolute inset-x-0 top-full bg-[#141210] border-b border-[#262320] shadow-2xl shadow-black/90 z-50 max-h-[75vh] overflow-y-auto"
+            className="absolute inset-x-0 top-full bg-[#141210] border-b border-[#262320] shadow-2xl shadow-black/90 z-50 max-h-[76vh] flex flex-col"
           >
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-              {/* Mega-menu Header */}
-              <div className="flex items-center justify-between gap-4 pb-4 mb-5 border-b border-[#262320]">
+            {/* Sticky Mega-menu Header + Instant Category Filter */}
+            <div className="shrink-0 bg-[#141210] border-b border-[#262320]">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   {activeMegaNode.name === 'Наши производи' && (
                     <span className="w-9 h-9 rounded-lg bg-[#F26522]/15 border border-[#F26522]/45 flex items-center justify-center">
@@ -289,92 +319,132 @@ export function Navbar({
                     </span>
                   )}
                   <div>
-                    <div className="font-display text-2xl font-bold uppercase tracking-wide text-white flex items-center gap-3">
+                    <div className="font-display text-2xl font-bold uppercase tracking-wide text-white flex flex-wrap items-center gap-3">
                       <span>{activeMegaNode.name}</span>
                       <span className="text-xs font-sans font-semibold px-2.5 py-0.5 rounded bg-[#1F1C19] border border-[#2F2B27] text-[#F26522] tabular-nums">
-                        {formatCount(activeMegaNode.article_count)} артикли ({formatCount(activeMegaNode.sku_count)} варијанти)
+                        {formatCount(activeMegaNode.article_count)} артикли · {activeMegaNode.children.length} поткатегории · {activeMegaSubSubTotal} групи
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    handlePick({
-                      kategorija: activeMegaNode.name,
-                      podkategorija: '',
-                      pod_podkategorija: '',
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                >
-                  <span>Прикажи ги сите ({formatCount(activeMegaNode.article_count)})</span>
-                  <ChevronRight className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
-                </button>
-              </div>
+                <div className="flex items-center gap-3">
+                  {activeMegaNode.children.length > 6 && (
+                    <div className="relative w-64">
+                      <Search
+                        className="w-4 h-4 text-[#9B958F] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        data-testid="mega-menu-filter-input"
+                        value={megaFilter}
+                        onChange={(e) => setMegaFilter(e.target.value)}
+                        placeholder="Брз филтер (пр. тример, цевки, шраф)..."
+                        aria-label="Филтрирај категории во менито"
+                        className="w-full pl-9 pr-8 py-2 rounded-lg bg-[#0A0908] border border-[#2F2B27] focus:border-[#F26522] text-xs text-white placeholder:text-[#7A746E] outline-none"
+                      />
+                      {megaFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setMegaFilter('')}
+                          aria-label="Исчисти филтер"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9B958F] hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-              {/* Spacious Multi-Column Subcategories + Nested Sub-Subcategories */}
-              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-                {activeMegaNode.children.map((sub) => (
-                  <div
-                    key={sub.name}
-                    className="min-w-0 rounded-lg bg-[#0F0D0B] border border-[#262320] p-3.5"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handlePick({
+                        kategorija: activeMegaNode.name,
+                        podkategorija: '',
+                        pod_podkategorija: '',
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
                   >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handlePick({
-                          kategorija: activeMegaNode.name,
-                          podkategorija: sub.name,
-                          pod_podkategorija: '',
-                        })
-                      }
-                      className="w-full flex items-baseline justify-between gap-2 pb-2 mb-2 border-b border-[#262320] text-left group cursor-pointer"
-                    >
-                      <span className="text-[15px] font-bold text-white group-hover:text-[#F26522] transition-colors leading-snug">
-                        {sub.name}
-                      </span>
-                      <span className="text-xs font-bold text-[#F26522] tabular-nums shrink-0">
-                        {formatCount(sub.article_count)}
-                      </span>
-                    </button>
+                    <span>Прикажи ги сите ({formatCount(activeMegaNode.article_count)})</span>
+                    <ChevronRight className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </div>
 
-                    <ul className="space-y-1">
-                      {sub.children.map((subSub) => {
-                        const isActiveSubSub =
-                          selection.kategorija === activeMegaNode.name &&
-                          selection.podkategorija === sub.name &&
-                          selection.pod_podkategorija === subSub.name;
-
-                        return (
-                          <li key={subSub.name}>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handlePick({
-                                  kategorija: activeMegaNode.name,
-                                  podkategorija: sub.name,
-                                  pod_podkategorija: subSub.name,
-                                })
-                              }
-                              className={`w-full flex items-baseline justify-between gap-2 px-2 py-1.5 rounded text-left text-[13.5px] transition-colors cursor-pointer ${
-                                isActiveSubSub
-                                  ? 'bg-[#F26522]/20 text-[#FF8C52] font-semibold'
-                                  : 'text-[#D5CFC9] hover:bg-[#1B1815] hover:text-white'
-                              }`}
-                            >
-                              <span className="leading-snug">{subSub.name}</span>
-                              <span className="text-xs text-[#8A837C] tabular-nums shrink-0">
-                                {formatCount(subSub.article_count)}
-                              </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
+            {/* Scrollable Multi-Column Subcategories + Nested Sub-Subcategories */}
+            <div className="overflow-y-auto flex-1">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+                {filteredMegaChildren.length === 0 ? (
+                  <div className="py-8 text-center text-sm text-[#9B958F]">
+                    Нема поткатегории за „{megaFilter}“.
                   </div>
-                ))}
+                ) : (
+                  <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                    {filteredMegaChildren.map((sub) => (
+                      <div
+                        key={sub.name}
+                        className="min-w-0 rounded-lg bg-[#0F0D0B] border border-[#262320] hover:border-[#3A3530] p-3.5 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handlePick({
+                              kategorija: activeMegaNode.name,
+                              podkategorija: sub.name,
+                              pod_podkategorija: '',
+                            })
+                          }
+                          className="w-full flex items-baseline justify-between gap-2 pb-2 mb-2 border-b border-[#262320] text-left group cursor-pointer"
+                        >
+                          <span className="text-[14.5px] font-bold text-white group-hover:text-[#F26522] transition-colors leading-snug">
+                            {sub.name}
+                          </span>
+                          <span className="text-xs font-bold text-[#F26522] tabular-nums shrink-0">
+                            {formatCount(sub.article_count)}
+                          </span>
+                        </button>
+
+                        <ul className="space-y-0.5">
+                          {sub.children.map((subSub) => {
+                            const isActiveSubSub =
+                              selection.kategorija === activeMegaNode.name &&
+                              selection.podkategorija === sub.name &&
+                              selection.pod_podkategorija === subSub.name;
+
+                            return (
+                              <li key={subSub.name}>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handlePick({
+                                      kategorija: activeMegaNode.name,
+                                      podkategorija: sub.name,
+                                      pod_podkategorija: subSub.name,
+                                    })
+                                  }
+                                  className={`w-full flex items-baseline justify-between gap-2 px-2 py-1 rounded text-left text-[13px] transition-colors cursor-pointer ${
+                                    isActiveSubSub
+                                      ? 'bg-[#F26522]/20 text-[#FF8C52] font-semibold'
+                                      : 'text-[#D5CFC9] hover:bg-[#1B1815] hover:text-white'
+                                  }`}
+                                >
+                                  <span className="leading-snug">{subSub.name}</span>
+                                  <span className="text-xs text-[#8A837C] tabular-nums shrink-0">
+                                    {formatCount(subSub.article_count)}
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

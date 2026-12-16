@@ -69,6 +69,36 @@ export function formatCount(count: number): string {
   return Math.max(0, Math.round(count)).toLocaleString('de-DE');
 }
 
+const CYR_TO_LAT_CLIENT: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', ѓ: 'gj', е: 'e', ж: 'z', з: 'z',
+  ѕ: 'dz', и: 'i', ј: 'j', к: 'k', л: 'l', љ: 'lj', м: 'm', н: 'n', њ: 'nj',
+  о: 'o', п: 'p', р: 'r', с: 's', т: 't', ќ: 'kj', у: 'u', ф: 'f', х: 'h',
+  ц: 'c', ч: 'c', џ: 'dz', ш: 's', č: 'c', ć: 'c', š: 's', ž: 'z', đ: 'dj',
+};
+
+export function normalizeBilingualSearch(input: string): string {
+  const lower = String(input || '').toLowerCase();
+  let out = '';
+  for (const ch of lower) {
+    out += CYR_TO_LAT_CLIENT[ch] ?? ch;
+  }
+  return out
+    .replace(/sh/g, 's')
+    .replace(/ch/g, 'c')
+    .replace(/zh/g, 'z')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function matchesCategorySearch(label: string, query: string): boolean {
+  const rawQ = query.trim().toLowerCase();
+  if (!rawQ) return true;
+  if (label.toLowerCase().includes(rawQ)) return true;
+  const normQ = normalizeBilingualSearch(rawQ);
+  if (!normQ) return true;
+  return normalizeBilingualSearch(label).includes(normQ);
+}
+
 export function calculateCartSummary(items: CartItem[]): CartSummary {
   let totalUnits = 0;
   let subtotalMkd = 0;

@@ -1,3 +1,4 @@
+import { buildSearchText } from '../../_shared/search';
 import {
   errorResponse,
   jsonResponse,
@@ -142,6 +143,22 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     )
       .bind(id)
       .first<ProductRow>();
+
+    if (product) {
+      const nextSearch = buildSearchText([
+        product.sifra,
+        product.parent_sku,
+        product.parent_naziv,
+        product.naziv_mk,
+        product.naz_mat_original,
+        product.varijanta_vrednost,
+        product.podkategorija,
+        product.pod_podkategorija,
+      ]);
+      await context.env.DB.prepare('UPDATE products SET search_text = ? WHERE id = ?')
+        .bind(nextSearch, id)
+        .run();
+    }
 
     return jsonResponse({ ok: true, product }, 200, {
       'Cache-Control': 'no-store',

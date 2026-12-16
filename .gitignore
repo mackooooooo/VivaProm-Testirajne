@@ -10,6 +10,7 @@ coverage/
 .wrangler/
 scripts/sql-batches/
 product_images/
+universal_images/
 __pycache__/
 *.pyc
 
