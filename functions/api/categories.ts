@@ -1,4 +1,9 @@
 import {
+  fetchStaticAssetJson,
+  getEdgeCachedResponse,
+  putEdgeCachedResponse,
+} from './_shared/catalogFallback';
+import {
   errorResponse,
   jsonResponse,
   MAIN_CATEGORY_ORDER,
@@ -37,7 +42,37 @@ interface MainNode {
 }
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
+  const cached = await getEdgeCachedResponse(context.request);
+  if (cached) return cached;
+
   try {
+    // Fast zero-scan path: if no admin overrides exist (or D1 quota is reached), serve static 30 KB categories.json
+    let hasOverrides = false;
+    let d1Available = true;
+    try {
+      const ovCount = await context.env.DB.prepare(
+        'SELECT COUNT(*) AS cnt FROM product_overrides'
+      ).first<{ cnt: number }>();
+      hasOverrides = Number(ovCount?.cnt ?? 0) > 0;
+    } catch {
+      d1Available = false;
+    }
+
+    if (!hasOverrides || !d1Available) {
+      const staticCats = await fetchStaticAssetJson<Record<string, unknown>>(
+        context.env,
+        context.request.url,
+        '/data/categories.json'
+      );
+      if (staticCats) {
+        const res = jsonResponse(staticCats, 200, {
+          'Cache-Control': 'public, max-age=120, s-maxage=600',
+        });
+        putEdgeCachedResponse(context, context.request, res);
+        return res;
+      }
+    }
+
     const query = `
       SELECT
         kategorija,
@@ -133,7 +168,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
           })),
       }));
 
-    return jsonResponse(
+    const response = jsonResponse(
       {
         total_parent_articles: totalArticles,
         total_skus: totalSkus,
@@ -142,11 +177,23 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       },
       200,
       {
-        'Cache-Control': 'public, s-maxage=600',
+        'Cache-Control': 'public, max-age=120, s-maxage=600',
       }
     );
+    putEdgeCachedResponse(context, context.request, response);
+    return response;
   } catch (err) {
     console.error('GET /api/categories error:', err);
+    const staticCats = await fetchStaticAssetJson<Record<string, unknown>>(
+      context.env,
+      context.request.url,
+      '/data/categories.json'
+    );
+    if (staticCats) {
+      return jsonResponse(staticCats, 200, {
+        'Cache-Control': 'public, max-age=120, s-maxage=600',
+      });
+    }
     return errorResponse('Грешка при вчитување на категориите.', 500);
   }
 };

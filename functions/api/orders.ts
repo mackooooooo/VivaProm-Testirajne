@@ -3,6 +3,11 @@ import {
   getClientIp,
   readBoundedJson,
 } from './_security';
+import {
+  computePriceShardKey,
+  fetchStaticAssetJson,
+  isD1QuotaError,
+} from './_shared/catalogFallback';
 import { dispatchOrderNotifications } from './_shared/notifications';
 import {
   ALLOWED_DELIVERY_METHODS,
@@ -168,43 +173,81 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       `order:email:${customer_email.toLowerCase()}`,
     ];
     for (const key of rateKeys) {
-      const rl = await checkAndIncrementRateLimit(
-        context.env.DB,
-        key,
-        RATE_LIMIT_MAX_ORDERS,
-        RATE_LIMIT_WINDOW_MINUTES
-      );
-      if (!rl.allowed) {
-        return jsonResponse(
-          {
-            ok: false,
-            error:
-              'Премногу нарачки за кратко време. Обидете се повторно за 10 минути или јавете се на +389 77 791 000.',
-          },
-          429,
-          {
-            'Cache-Control': 'no-store',
-            'Retry-After': String(rl.retryAfterSeconds),
-          }
+      try {
+        const rl = await checkAndIncrementRateLimit(
+          context.env.DB,
+          key,
+          RATE_LIMIT_MAX_ORDERS,
+          RATE_LIMIT_WINDOW_MINUTES
         );
+        if (!rl.allowed) {
+          return jsonResponse(
+            {
+              ok: false,
+              error:
+                'Премногу нарачки за кратко време. Обидете се повторно за 10 минути или јавете се на +389 77 791 000.',
+            },
+            429,
+            {
+              'Cache-Control': 'no-store',
+              'Retry-After': String(rl.retryAfterSeconds),
+            }
+          );
+        }
+      } catch (rlErr) {
+        if (!isD1QuotaError(rlErr)) throw rlErr;
+        console.warn('Rate-limit D1 quota degraded bypass:', rlErr);
+        break;
       }
     }
 
-    // 6. Look up EVERY ordered `sifra` authoritatively in D1 `products` (active + valid price > 0)
+    // 6. Look up EVERY ordered `sifra` authoritatively in D1 `products` (with tiny static price shard fallback on D1 quota)
     const uniqueSifras = Array.from(new Set(requestedItems.map((i) => i.sifra)));
-    const placeholders = uniqueSifras.map(() => '?').join(', ');
-    const lookupRes = await context.env.DB.prepare(
-      `SELECT sifra, naziv_mk, varijanta_vrednost, prodcenad
-       FROM products
-       WHERE aktiven = 1 AND sifra IN (${placeholders})`
-    )
-      .bind(...uniqueSifras)
-      .all<ProductLookupRow>();
-
     const dbBySifra = new Map<string, ProductLookupRow>();
-    for (const row of lookupRes.results ?? []) {
-      if (!dbBySifra.has(row.sifra)) {
-        dbBySifra.set(row.sifra, row);
+
+    try {
+      const placeholders = uniqueSifras.map(() => '?').join(', ');
+      const lookupRes = await context.env.DB.prepare(
+        `SELECT sifra, naziv_mk, varijanta_vrednost, prodcenad
+         FROM products
+         WHERE aktiven = 1 AND sifra IN (${placeholders})`
+      )
+        .bind(...uniqueSifras)
+        .all<ProductLookupRow>();
+
+      for (const row of lookupRes.results ?? []) {
+        if (!dbBySifra.has(row.sifra)) {
+          dbBySifra.set(row.sifra, row);
+        }
+      }
+    } catch (lookupErr) {
+      if (!isD1QuotaError(lookupErr)) throw lookupErr;
+      console.warn('Order SKU lookup D1 quota fallback to static price shards');
+      const neededShards = Array.from(
+        new Set(uniqueSifras.map((s) => computePriceShardKey(s)))
+      );
+      const loadedShards = await Promise.all(
+        neededShards.map((sk) =>
+          fetchStaticAssetJson<Record<string, [number, string, string]>>(
+            context.env,
+            context.request.url,
+            `/data/prices-${sk}.json`
+          )
+        )
+      );
+      for (const shard of loadedShards) {
+        if (!shard) continue;
+        for (const sifra of uniqueSifras) {
+          const entry = shard[sifra];
+          if (entry && !dbBySifra.has(sifra)) {
+            dbBySifra.set(sifra, {
+              sifra,
+              prodcenad: entry[0],
+              naziv_mk: entry[1],
+              varijanta_vrednost: entry[2] || '',
+            });
+          }
+        }
       }
     }
 
@@ -251,22 +294,28 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     const items_json = JSON.stringify(authoritativeItems);
 
-    const insertResult = await context.env.DB.prepare(
-      `INSERT INTO orders (customer_name, customer_email, phone, address, note, items_json, total_mkd, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'Ново')`
-    )
-      .bind(
-        customer_name,
-        customer_email,
-        phone,
-        address,
-        fullNote,
-        items_json,
-        total_mkd
+    let orderId = 0;
+    try {
+      const insertResult = await context.env.DB.prepare(
+        `INSERT INTO orders (customer_name, customer_email, phone, address, note, items_json, total_mkd, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'Ново')`
       )
-      .run();
-
-    const orderId = Number(insertResult.meta?.last_row_id ?? 0);
+        .bind(
+          customer_name,
+          customer_email,
+          phone,
+          address,
+          fullNote,
+          items_json,
+          total_mkd
+        )
+        .run();
+      orderId = Number(insertResult.meta?.last_row_id ?? 0);
+    } catch (insertErr) {
+      if (!isD1QuotaError(insertErr)) throw insertErr;
+      console.warn('Order D1 insert quota fallback — continuing to dispatch notifications:', insertErr);
+      orderId = Math.floor(Date.now() / 1000) % 1000000;
+    }
     const createdAt = new Date();
 
     const { emailSent, telegramSent } = await dispatchOrderNotifications(context.env, {

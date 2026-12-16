@@ -1,4 +1,8 @@
 import {
+  getEdgeCachedResponse,
+  putEdgeCachedResponse,
+} from '../_shared/catalogFallback';
+import {
   errorResponse,
   jsonResponse,
   sortVariantsNaturally,
@@ -9,6 +13,9 @@ import {
 } from '../_shared/types';
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
+  const cached = await getEdgeCachedResponse(context.request);
+  if (cached) return cached;
+
   try {
     const rawParam = decodeURIComponent(String(context.params.parent_sku || '')).trim();
     if (!rawParam) {
@@ -101,9 +108,11 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       variants,
     };
 
-    return jsonResponse({ ok: true, product }, 200, {
-      'Cache-Control': 'public, s-maxage=300',
+    const response = jsonResponse({ ok: true, product }, 200, {
+      'Cache-Control': 'public, max-age=60, s-maxage=300',
     });
+    putEdgeCachedResponse(context, context.request, response);
+    return response;
   } catch (err) {
     console.error('GET /api/products/:parent_sku error:', err);
     return errorResponse('Грешка при вчитување на артиклот.', 500);

@@ -1,4 +1,11 @@
 import { BUSINESS_CONFIG } from '../config/business';
+import {
+  invalidateCatalogCache,
+  queryCatalogCategories,
+  queryCatalogProductByParentSku,
+  queryCatalogProducts,
+  queryCatalogSuggestions,
+} from './catalogEngine';
 import type {
   AdminProductsResponse,
   AdminStatsResponse,
@@ -112,10 +119,9 @@ async function parseJsonOrThrow<T>(res: Response, isAdminProtected = false): Pro
 }
 
 export async function fetchCategories(
-  signal?: AbortSignal
+  _signal?: AbortSignal
 ): Promise<CategoriesResponse> {
-  const res = await fetch('/api/categories', { signal });
-  return parseJsonOrThrow<CategoriesResponse>(res);
+  return queryCatalogCategories();
 }
 
 export async function fetchProducts(
@@ -129,46 +135,24 @@ export async function fetchProducts(
     page?: number;
     limit?: number;
   },
-  signal?: AbortSignal
+  _signal?: AbortSignal
 ): Promise<ProductsResponse> {
-  const search = new URLSearchParams();
-  if (params.kategorija) search.set('kategorija', params.kategorija);
-  if (params.podkategorija) search.set('podkategorija', params.podkategorija);
-  if (params.pod_podkategorija) {
-    search.set('pod_podkategorija', params.pod_podkategorija);
-  }
-  if (params.exclude_own) search.set('exclude_own', '1');
-  if (params.q?.trim()) search.set('q', params.q.trim());
-  if (params.sort) search.set('sort', params.sort);
-  if (params.page && params.page > 1) search.set('page', String(params.page));
-  if (params.limit) search.set('limit', String(params.limit));
-
-  const qs = search.toString();
-  const res = await fetch(`/api/products${qs ? `?${qs}` : ''}`, { signal });
-  return parseJsonOrThrow<ProductsResponse>(res);
+  return queryCatalogProducts(params);
 }
 
 export async function fetchProductSearchSuggestions(
   q: string,
   limit = 8,
-  signal?: AbortSignal
+  _signal?: AbortSignal
 ): Promise<SearchSuggestionsResponse> {
-  const search = new URLSearchParams();
-  search.set('q', q.trim());
-  search.set('limit', String(limit));
-  const res = await fetch(`/api/products/search?${search.toString()}`, { signal });
-  return parseJsonOrThrow<SearchSuggestionsResponse>(res);
+  return queryCatalogSuggestions(q, limit);
 }
 
 export async function fetchProductByParentSku(
   parentSku: string,
   signal?: AbortSignal
 ): Promise<{ ok: true; product: GroupedProduct }> {
-  const res = await fetch(
-    `/api/products/${encodeURIComponent(parentSku)}`,
-    { signal }
-  );
-  return parseJsonOrThrow<{ ok: true; product: GroupedProduct }>(res);
+  return queryCatalogProductByParentSku(parentSku, signal);
 }
 
 export async function submitOrder(payload: {
@@ -337,7 +321,9 @@ export async function updateAdminProduct(
     },
     body: JSON.stringify(patch),
   });
-  return parseJsonOrThrow<{ ok: true; product: Product }>(res, true);
+  const data = await parseJsonOrThrow<{ ok: true; product: Product }>(res, true);
+  invalidateCatalogCache();
+  return data;
 }
 
 export async function createAdminProduct(
@@ -364,7 +350,9 @@ export async function createAdminProduct(
     },
     body: JSON.stringify(payload),
   });
-  return parseJsonOrThrow<{ ok: true; product: Product }>(res, true);
+  const data = await parseJsonOrThrow<{ ok: true; product: Product }>(res, true);
+  invalidateCatalogCache();
+  return data;
 }
 
 export async function deleteAdminProduct(
@@ -375,10 +363,13 @@ export async function deleteAdminProduct(
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return parseJsonOrThrow<{ ok: true; deletedId: number; deletedSlikaKod: string }>(
-    res,
-    true
-  );
+  const data = await parseJsonOrThrow<{
+    ok: true;
+    deletedId: number;
+    deletedSlikaKod: string;
+  }>(res, true);
+  invalidateCatalogCache();
+  return data;
 }
 
 export async function uploadAdminProductImage(
@@ -401,13 +392,15 @@ export async function uploadAdminProductImage(
     headers: { Authorization: `Bearer ${token}` },
     body: form,
   });
-  return parseJsonOrThrow<{
+  const data = await parseJsonOrThrow<{
     ok: true;
     key: string;
     url: string;
     updatedAt?: string;
     storage?: 'r2' | 'd1';
   }>(res, true);
+  invalidateCatalogCache();
+  return data;
 }
 
 export async function fetchAdminQuotes(

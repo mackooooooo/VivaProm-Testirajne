@@ -85,3 +85,22 @@ CREATE TABLE IF NOT EXISTS product_images (
   image_data TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS product_overrides (
+  id INTEGER PRIMARY KEY,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  parent_sku TEXT NOT NULL DEFAULT '',
+  parent_naziv TEXT NOT NULL DEFAULT '',
+  varijanta_tip TEXT NOT NULL DEFAULT '',
+  varijanta_vrednost TEXT NOT NULL DEFAULT '',
+  sifra TEXT NOT NULL DEFAULT '',
+  slika_kod TEXT NOT NULL DEFAULT '',
+  naziv_mk TEXT NOT NULL DEFAULT '',
+  prodcenad REAL NOT NULL DEFAULT 0,
+  kategorija TEXT NOT NULL DEFAULT '',
+  podkategorija TEXT NOT NULL DEFAULT '',
+  pod_podkategorija TEXT NOT NULL DEFAULT '',
+  aktiven INTEGER NOT NULL DEFAULT 1,
+  opis_mk TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+);

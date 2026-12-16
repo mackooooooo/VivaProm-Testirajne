@@ -1,4 +1,8 @@
 import { readBoundedJson } from '../../_security';
+import {
+  recordProductDeleted,
+  recordProductOverride,
+} from '../../_shared/catalogFallback';
 import { buildSearchText } from '../../_shared/search';
 import {
   errorResponse,
@@ -175,6 +179,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       await context.env.DB.prepare('UPDATE products SET search_text = ? WHERE id = ?')
         .bind(nextSearch, id)
         .run();
+      await recordProductOverride(context.env.DB, product);
     }
 
     return jsonResponse({ ok: true, product }, 200, {
@@ -209,6 +214,7 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
     await context.env.DB.prepare('DELETE FROM products WHERE id = ?')
       .bind(id)
       .run();
+    await recordProductDeleted(context.env.DB, id);
 
     // Recalculate broj_varijanti / ima_varijanti for any remaining siblings sharing parent_sku
     if (existing.parent_sku) {

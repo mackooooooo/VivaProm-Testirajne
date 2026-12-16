@@ -1,4 +1,5 @@
 import { readBoundedJson } from '../_security';
+import { recordProductOverride } from '../_shared/catalogFallback';
 import { generateAutoDescription } from '../_shared/description';
 import { buildSearchText, extractSearchTokens } from '../_shared/search';
 import {
@@ -323,6 +324,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     )
       .bind(newId)
       .first<ProductRow>();
+
+    if (product) {
+      await recordProductOverride(context.env.DB, product);
+    }
 
     return jsonResponse({ ok: true, product }, 201, {
       'Cache-Control': 'no-store',

@@ -1,3 +1,8 @@
+import {
+  fetchStaticAssetJson,
+  getEdgeCachedResponse,
+  putEdgeCachedResponse,
+} from './_shared/catalogFallback';
 import { extractSearchTokens } from './_shared/search';
 import {
   errorResponse,
@@ -24,13 +29,113 @@ interface GroupedRowSummary {
   first_id: number;
 }
 
+interface FallbackPagesFile {
+  k: string[];
+  p: string[];
+  pp: string[];
+  totalAll: number;
+  totalStore: number;
+  totalOwn: number;
+  all: Array<
+    [
+      string,
+      string,
+      string,
+      number,
+      number,
+      number,
+      Array<[number, string, string, string, string, number]>,
+    ]
+  >;
+  store: Array<
+    [
+      string,
+      string,
+      string,
+      number,
+      number,
+      number,
+      Array<[number, string, string, string, string, number]>,
+    ]
+  >;
+  own: Array<
+    [
+      string,
+      string,
+      string,
+      number,
+      number,
+      number,
+      Array<[number, string, string, string, string, number]>,
+    ]
+  >;
+}
+
+function hydrateFallbackTuples(
+  file: FallbackPagesFile,
+  tuples: FallbackPagesFile['all'],
+  limit: number
+): GroupedProduct[] {
+  return tuples.slice(0, limit).map(([ps, pn, vt, kIdx, pIdx, ppIdx, rawVars]) => {
+    const firstVar = rawVars[0];
+    const variants: ProductVariant[] = sortVariantsNaturally(
+      rawVars.map(([id, sifra, sk, vv, nm, pr]) => {
+        const slika = sk || sifra;
+        return {
+          id,
+          sifra,
+          slika_kod: slika,
+          image_filename: `${slika}.webp`,
+          varijanta_vrednost: vv,
+          naziv_mk: nm || pn,
+          prodcenad: Number(pr) || 0,
+        };
+      })
+    );
+    const posPrices = variants.map((v) => v.prodcenad).filter((pr) => pr > 0);
+    const allPrices = variants.map((v) => v.prodcenad);
+    const minPrice =
+      posPrices.length > 0
+        ? Math.min(...posPrices)
+        : allPrices.length > 0
+          ? Math.min(...allPrices)
+          : 0;
+    const maxPrice = allPrices.length > 0 ? Math.max(...allPrices) : 0;
+    const primarySlika = firstVar ? firstVar[2] || firstVar[1] : '';
+    return {
+      parent_sku: ps,
+      parent_naziv: pn,
+      ima_varijanti: variants.length > 1 ? 1 : 0,
+      broj_varijanti: variants.length || 1,
+      varijanta_tip: vt,
+      min_price: minPrice,
+      max_price: maxPrice,
+      default_sifra: variants[0]?.sifra ?? '',
+      default_slika_kod: variants[0]?.slika_kod ?? primarySlika,
+      primary_slika_kod: primarySlika,
+      kategorija: file.k[kIdx] ?? '',
+      podkategorija: file.p[pIdx] ?? '',
+      pod_podkategorija: file.pp[ppIdx] ?? '',
+      variants,
+    };
+  });
+}
+
 export const onRequestGet: PagesFunction<Env> = async (context) => {
+  const cached = await getEdgeCachedResponse(context.request);
+  if (cached) return cached;
+
+  const url = new URL(context.request.url);
+  const kategorija = url.searchParams.get('kategorija')?.trim() || '';
+  const excludeOwn = url.searchParams.get('exclude_own') === '1';
+  const rawLimit = Number.parseInt(url.searchParams.get('limit') || '24', 10);
+  const limit = Number.isFinite(rawLimit)
+    ? Math.min(60, Math.max(1, rawLimit))
+    : 24;
+
   try {
-    const url = new URL(context.request.url);
-    const kategorija = url.searchParams.get('kategorija')?.trim() || '';
     const podkategorija = url.searchParams.get('podkategorija')?.trim() || '';
     const podPodkategorija = url.searchParams.get('pod_podkategorija')?.trim() || '';
-    const excludeOwn = url.searchParams.get('exclude_own') === '1';
     const q = (
       url.searchParams.get('q')?.trim() ||
       url.searchParams.get('search')?.trim() ||
@@ -44,11 +149,6 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
     const rawPage = Number.parseInt(url.searchParams.get('page') || '1', 10);
     const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
-
-    const rawLimit = Number.parseInt(url.searchParams.get('limit') || '24', 10);
-    const limit = Number.isFinite(rawLimit)
-      ? Math.min(60, Math.max(1, rawLimit))
-      : 24;
     const offset = (page - 1) * limit;
 
     const whereClauses: string[] = ['aktiven = 1'];
@@ -278,7 +378,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       };
     });
 
-    return jsonResponse(
+    const response = jsonResponse(
       {
         items,
         total,
@@ -287,11 +387,35 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       },
       200,
       {
-        'Cache-Control': 'public, s-maxage=300',
+        'Cache-Control': 'public, max-age=60, s-maxage=300',
       }
     );
+    putEdgeCachedResponse(context, context.request, response);
+    return response;
   } catch (err) {
     console.error('GET /api/products error:', err);
+    // Graceful static fallback when D1 free-tier daily read quota is reached
+    const fb = await fetchStaticAssetJson<FallbackPagesFile>(
+      context.env,
+      context.request.url,
+      '/data/fallback-pages.json'
+    );
+    if (fb) {
+      const isOwn = kategorija === 'Наши производи';
+      const tuples = isOwn ? fb.own : excludeOwn ? fb.store : fb.all;
+      const total = isOwn ? fb.totalOwn : excludeOwn ? fb.totalStore : fb.totalAll;
+      return jsonResponse(
+        {
+          items: hydrateFallbackTuples(fb, tuples, limit),
+          total,
+          page: 1,
+          totalPages: Math.max(1, Math.ceil(total / limit)),
+          degraded: true,
+        },
+        200,
+        { 'Cache-Control': 'public, max-age=60, s-maxage=60' }
+      );
+    }
     return errorResponse('Грешка при вчитување на артиклите.', 500);
   }
 };

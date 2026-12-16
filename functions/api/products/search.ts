@@ -1,3 +1,7 @@
+import {
+  getEdgeCachedResponse,
+  putEdgeCachedResponse,
+} from '../_shared/catalogFallback';
 import { extractSearchTokens } from '../_shared/search';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 
@@ -22,6 +26,9 @@ interface SearchRow {
  * GET /api/products/search?q=...&limit=8
  */
 export const onRequestGet: PagesFunction<Env> = async (context) => {
+  const cached = await getEdgeCachedResponse(context.request);
+  if (cached) return cached;
+
   try {
     const url = new URL(context.request.url);
     const q = (
@@ -153,7 +160,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       pod_podkategorija: r.pod_podkategorija,
     }));
 
-    return jsonResponse(
+    const response = jsonResponse(
       {
         ok: true,
         query: q,
@@ -161,8 +168,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         items,
       },
       200,
-      { 'Cache-Control': 'public, s-maxage=120' }
+      { 'Cache-Control': 'public, max-age=60, s-maxage=120' }
     );
+    putEdgeCachedResponse(context, context.request, response);
+    return response;
   } catch (err) {
     console.error('GET /api/products/search error:', err);
     return errorResponse('Грешка при пребарување на производите.', 500);
