@@ -22,7 +22,7 @@ export const BUSINESS_CONFIG = {
    * бизнисот каде што сакате да пристигнуваат сите онлајн нарачки и барања за понуда.
    * Replace with the business's live Gmail address for incoming orders & quotes.
    */
-  orderEmail: 'vivaprom.naracki@gmail.com',
+  orderEmail: 'vivapromnaracki@gmail.com',
   displayEmail: 'info@vivaprom.mk',
 
   eurToMkdRate: 61.5,

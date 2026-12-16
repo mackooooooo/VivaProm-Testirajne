@@ -135,16 +135,16 @@ test('quote email formatting produces structured Cyrillic output and valid URLs'
   assert.match(quoteEmail.body, /Гевгелија/);
 
   const gmailUrl = buildGmailComposeUrl(
-    'vivaprom.naracki@gmail.com',
+    'vivapromnaracki@gmail.com',
     quoteEmail.subject,
     quoteEmail.body
   );
   assert.ok(gmailUrl.startsWith('https://mail.google.com/mail/?'));
 
   const mailto = buildMailtoUrl(
-    'vivaprom.naracki@gmail.com',
+    'vivapromnaracki@gmail.com',
     quoteEmail.subject,
     quoteEmail.body
   );
-  assert.ok(mailto.startsWith('mailto:vivaprom.naracki%40gmail.com?subject='));
+  assert.ok(mailto.startsWith('mailto:vivapromnaracki%40gmail.com?subject='));
 });

@@ -137,7 +137,10 @@ export function CartDrawer() {
         phone: phone.trim(),
         address: effectiveAddress,
         note: combinedNote,
-        items: orderItems,
+        items:
+          Array.isArray(response.items) && response.items.length > 0
+            ? response.items
+            : orderItems,
         emailSent: Boolean(response.emailSent),
       });
       clearCart();
@@ -284,7 +287,9 @@ export function CartDrawer() {
                         </div>
                       </div>
                       <div className="font-semibold text-[#F26522] tabular-nums shrink-0">
-                        {formatMkdAmount(item.qty * item.prodcenad)}
+                        {item.prodcenad > 0
+                          ? formatMkdAmount(item.qty * item.prodcenad)
+                          : 'По договор'}
                       </div>
                     </div>
                   ))}

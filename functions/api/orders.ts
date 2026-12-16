@@ -144,9 +144,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       .run();
 
     const orderId = Number(insertResult.meta?.last_row_id ?? 0);
+    const createdAt = new Date();
 
-    // Send customer confirmation email (Resend) + owner instant alert (Telegram) in parallel.
-    // Promise.allSettled inside guarantees notification errors never fail the saved D1 order.
+    // Send customer confirmation email (vivapromnaracki@gmail.com) + owner instant alert (Telegram) in parallel.
+    // Both share the exact same authoritative items, totals, and timestamp.
     const { emailSent, telegramSent } = await dispatchOrderNotifications(context.env, {
       orderId,
       customer_name,
@@ -156,6 +157,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       note,
       items: authoritativeItems,
       total_mkd,
+      createdAt,
     });
 
     return jsonResponse(
@@ -163,6 +165,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         ok: true,
         orderId,
         total_mkd,
+        items: authoritativeItems,
         emailSent,
         telegramSent,
       },

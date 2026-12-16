@@ -19,6 +19,22 @@ function formatPriceCell(amount: number): string {
   return formatMkdPlain(amount);
 }
 
+function formatLineSubtotal(qty: number, prodcenad: number): string {
+  if (!Number.isFinite(prodcenad) || prodcenad <= 0) return 'По договор';
+  return formatMkdPlain(qty * prodcenad);
+}
+
+function formatGrandTotal(items: OrderItemPayload[], total_mkd: number): string {
+  const hasNegotiable = items.some((i) => !Number.isFinite(i.prodcenad) || i.prodcenad <= 0);
+  if (hasNegotiable && (!Number.isFinite(total_mkd) || total_mkd <= 0)) {
+    return 'По договор';
+  }
+  if (hasNegotiable) {
+    return `${formatMkdPlain(total_mkd)} (+ по договор)`;
+  }
+  return formatMkdPlain(total_mkd);
+}
+
 function formatSkopjeDateTime(now: Date = new Date()): string {
   try {
     return now.toLocaleString('mk-MK', {
@@ -43,15 +59,18 @@ export interface OrderNotificationParams {
   note: string;
   items: OrderItemPayload[];
   total_mkd: number;
+  createdAt?: Date;
 }
 
 export function buildOrderTelegramHtml(
   params: OrderNotificationParams,
   siteUrl?: string
 ): string {
+  const dateText = formatSkopjeDateTime(params.createdAt);
+  const totalText = formatGrandTotal(params.items, params.total_mkd);
   const lines: string[] = [
     `🛒 <b>НОВА НАРАЧКА #${params.orderId} — ВИВА ПРОМ</b>`,
-    `📅 ${escapeHtml(formatSkopjeDateTime())}`,
+    `📅 ${escapeHtml(dateText)}`,
     ``,
     `👤 <b>Купувач:</b> ${escapeHtml(params.customer_name)}`,
     `📞 <b>Телефон:</b> ${escapeHtml(params.phone)}`,
@@ -67,18 +86,18 @@ export function buildOrderTelegramHtml(
   lines.push(`<b>Артикли (${params.items.length}):</b>`);
 
   params.items.forEach((item, idx) => {
-    const subtotal = item.qty * item.prodcenad;
+    const lineSubtotal = formatLineSubtotal(item.qty, item.prodcenad);
     const dimText = item.varijanta_vrednost?.trim()
       ? ` [${escapeHtml(item.varijanta_vrednost.trim())}]`
       : '';
     lines.push(
       `${idx + 1}. <code>Шифра: ${escapeHtml(item.sifra)}</code> — ${escapeHtml(item.naziv_mk)}${dimText}\n` +
-        `   ${item.qty} × ${escapeHtml(formatPriceCell(item.prodcenad))} = <b>${escapeHtml(formatMkdPlain(subtotal))}</b>`
+        `   ${item.qty} × ${escapeHtml(formatPriceCell(item.prodcenad))} = <b>${escapeHtml(lineSubtotal)}</b>`
     );
   });
 
   lines.push(``);
-  lines.push(`💰 <b>ВКУПНО: ${escapeHtml(formatMkdPlain(params.total_mkd))}</b>`);
+  lines.push(`💰 <b>ВКУПНО: ${escapeHtml(totalText)}</b>`);
 
   const cleanSite = (siteUrl || '').trim().replace(/\/+$/, '');
   if (cleanSite) {
@@ -88,19 +107,70 @@ export function buildOrderTelegramHtml(
   return lines.join('\n');
 }
 
+export function buildOrderConfirmationEmailText(
+  params: OrderNotificationParams,
+  siteUrl?: string
+): string {
+  const dateText = formatSkopjeDateTime(params.createdAt);
+  const totalText = formatGrandTotal(params.items, params.total_mkd);
+  const cleanSite = (siteUrl || 'https://vivaprom.pages.dev').trim().replace(/\/+$/, '');
+
+  const lines: string[] = [
+    `ПОТВРДА ЗА НАРАЧКА #${params.orderId} — ВИВА ПРОМ`,
+    `Датум: ${dateText}`,
+    ``,
+    `Почитуван/а ${params.customer_name}, ви благодариме за нарачката!`,
+    `Нашиот тим ќе ве контактира телефонски во најкраток рок за потврда на терминот за испорака или преземање.`,
+    ``,
+    `Купувач: ${params.customer_name}`,
+    `Телефон: ${params.phone}`,
+    `Е-пошта: ${params.customer_email}`,
+    `Адреса: ${params.address}`,
+  ];
+
+  if (params.note.trim()) {
+    lines.push(`Забелешка: ${params.note.trim()}`);
+  }
+
+  lines.push(``);
+  lines.push(`Артикли (${params.items.length}):`);
+
+  params.items.forEach((item, idx) => {
+    const dimText = item.varijanta_vrednost?.trim() ? ` [${item.varijanta_vrednost.trim()}]` : '';
+    const lineSubtotal = formatLineSubtotal(item.qty, item.prodcenad);
+    lines.push(
+      `${idx + 1}. Шифра: ${item.sifra} — ${item.naziv_mk}${dimText}\n` +
+        `   ${item.qty} × ${formatPriceCell(item.prodcenad)} = ${lineSubtotal}`
+    );
+  });
+
+  lines.push(``);
+  lines.push(`ВКУПНО: ${totalText}`);
+  lines.push(``);
+  lines.push(`ВИВА ПРОМ · ул. Сава Ковачевиќ 1/1 (Јане Сандански), Јосифово 2460, Валандово`);
+  lines.push(`Телефон: +389 77 791 000 / Магацин: 034 386 830 · Е-пошта: vivapromnaracki@gmail.com`);
+  lines.push(cleanSite);
+
+  return lines.join('\n');
+}
+
 export function buildOrderConfirmationEmailHtml(
   params: OrderNotificationParams,
   siteUrl?: string
 ): string {
-  const dateText = formatSkopjeDateTime();
+  const dateText = formatSkopjeDateTime(params.createdAt);
+  const totalText = formatGrandTotal(params.items, params.total_mkd);
   const itemRowsHtml = params.items
-    .map((item) => {
-      const subtotal = item.qty * item.prodcenad;
+    .map((item, idx) => {
+      const lineSubtotal = formatLineSubtotal(item.qty, item.prodcenad);
       const dimBadge = item.varijanta_vrednost?.trim()
         ? `<div style="margin-top:3px;font-size:12px;color:#475569;">Димензија / Варијанта: <strong>${escapeHtml(item.varijanta_vrednost.trim())}</strong></div>`
         : '';
       return `
         <tr>
+          <td style="padding:12px 8px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#64748b;text-align:center;white-space:nowrap;">
+            ${idx + 1}.
+          </td>
           <td style="padding:12px 10px;border-bottom:1px solid #e2e8f0;font-family:monospace;font-size:13px;font-weight:700;color:#1B365D;white-space:nowrap;">
             ${escapeHtml(item.sifra)}
           </td>
@@ -115,7 +185,7 @@ export function buildOrderConfirmationEmailHtml(
             ${escapeHtml(formatPriceCell(item.prodcenad))}
           </td>
           <td style="padding:12px 10px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:700;color:#0f172a;text-align:right;white-space:nowrap;">
-            ${escapeHtml(formatMkdPlain(subtotal))}
+            ${escapeHtml(lineSubtotal)}
           </td>
         </tr>`;
     })
@@ -170,6 +240,10 @@ export function buildOrderConfirmationEmailHtml(
             <td style="padding:0 28px 20px 28px;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;">
                 <tr>
+                  <td style="padding:4px 0;color:#64748b;font-size:13px;width:130px;">Датум:</td>
+                  <td style="padding:4px 0;color:#0f172a;font-size:13px;font-weight:600;">${escapeHtml(dateText)}</td>
+                </tr>
+                <tr>
                   <td style="padding:4px 0;color:#64748b;font-size:13px;width:130px;">Купувач:</td>
                   <td style="padding:4px 0;color:#0f172a;font-size:13px;font-weight:600;">${escapeHtml(params.customer_name)}</td>
                 </tr>
@@ -194,11 +268,12 @@ export function buildOrderConfirmationEmailHtml(
           <tr>
             <td style="padding:0 28px 24px 28px;">
               <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#64748b;margin-bottom:10px;">
-                Нарачани артикли
+                Нарачани артикли (${params.items.length})
               </div>
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
                 <thead>
                   <tr style="background-color:#f1f5f9;">
+                    <th align="center" style="padding:10px 8px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;">#</th>
                     <th align="left" style="padding:10px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;">Шифра</th>
                     <th align="left" style="padding:10px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;">Артикл</th>
                     <th align="right" style="padding:10px;font-size:11px;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;">Кол.</th>
@@ -211,11 +286,11 @@ export function buildOrderConfirmationEmailHtml(
                 </tbody>
                 <tfoot>
                   <tr style="background-color:#fff7ed;">
-                    <td colspan="4" style="padding:14px 10px;text-align:right;font-size:13px;font-weight:700;text-transform:uppercase;color:#1B365D;">
-                      Вкупно за плаќање:
+                    <td colspan="5" style="padding:14px 10px;text-align:right;font-size:13px;font-weight:700;text-transform:uppercase;color:#1B365D;">
+                      Вкупно:
                     </td>
                     <td style="padding:14px 10px;text-align:right;font-size:18px;font-weight:800;color:#F26522;white-space:nowrap;">
-                      ${escapeHtml(formatMkdPlain(params.total_mkd))}
+                      ${escapeHtml(totalText)}
                     </td>
                   </tr>
                 </tfoot>
@@ -228,7 +303,7 @@ export function buildOrderConfirmationEmailHtml(
             <td style="background-color:#f8fafc;padding:20px 28px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#64748b;">
               <strong style="color:#1B365D;">ВИВА ПРОМ</strong> · ул. Сава Ковачевиќ 1/1 (Јане Сандански), Јосифово 2460, Валандово<br />
               Телефон: <strong>+389 77 791 000</strong> / Магацин: <strong>034 386 830</strong> · Пон–Пет 07:00–17:00, Саб 07:00–13:00<br />
-              <a href="${escapeHtml(cleanSite)}" style="color:#2563EB;text-decoration:none;">${escapeHtml(cleanSite)}</a>
+              Е-пошта: <a href="mailto:vivapromnaracki@gmail.com" style="color:#1B365D;text-decoration:none;font-weight:600;">vivapromnaracki@gmail.com</a> · <a href="${escapeHtml(cleanSite)}" style="color:#2563EB;text-decoration:none;">${escapeHtml(cleanSite)}</a>
             </td>
           </tr>
         </table>
@@ -243,7 +318,8 @@ async function sendViaGmailWebhook(
   env: Env,
   toEmail: string,
   subject: string,
-  html: string
+  html: string,
+  text: string
 ): Promise<boolean> {
   const webhookUrl = env.GMAIL_WEBHOOK_URL?.trim();
   const webhookSecret = env.GMAIL_WEBHOOK_SECRET?.trim();
@@ -251,38 +327,61 @@ async function sendViaGmailWebhook(
     return false;
   }
 
-  const res = await fetch(webhookUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    redirect: 'follow',
-    body: JSON.stringify({
-      secret: webhookSecret,
-      to: toEmail,
-      fromName: 'ВИВА ПРОМ',
-      subject,
-      html,
-    }),
+  const payload = JSON.stringify({
+    secret: webhookSecret,
+    to: toEmail,
+    fromName: 'ВИВА ПРОМ',
+    replyTo: 'vivapromnaracki@gmail.com',
+    subject,
+    html,
+    text,
   });
 
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    console.error('Gmail mailer webhook HTTP error:', res.status, errBody.slice(0, 300));
-    return false;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        redirect: 'follow',
+        body: payload,
+      });
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        console.error(
+          `Gmail mailer webhook HTTP error (attempt ${attempt}):`,
+          res.status,
+          errBody.slice(0, 300)
+        );
+        continue;
+      }
+
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!data?.ok) {
+        console.error(
+          `Gmail mailer webhook error (attempt ${attempt}):`,
+          data?.error || 'unknown'
+        );
+        continue;
+      }
+      return true;
+    } catch (err) {
+      console.error(`Gmail mailer webhook exception (attempt ${attempt}):`, err);
+    }
   }
 
-  const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-  if (!data?.ok) {
-    console.error('Gmail mailer webhook error:', data?.error || 'unknown');
-    return false;
-  }
-  return true;
+  return false;
 }
 
 async function sendViaResend(
   env: Env,
   toEmail: string,
   subject: string,
-  html: string
+  html: string,
+  text: string
 ): Promise<boolean> {
   const apiKey = env.RESEND_API_KEY?.trim();
   if (!apiKey) {
@@ -301,6 +400,7 @@ async function sendViaResend(
       to: [toEmail],
       subject,
       html,
+      text,
     }),
   });
 
@@ -322,25 +422,17 @@ async function sendCustomerOrderEmail(
   }
 
   const html = buildOrderConfirmationEmailHtml(params, env.SITE_URL);
+  const text = buildOrderConfirmationEmailText(params, env.SITE_URL);
   const subject = `Потврда за нарачка #${params.orderId} — ВИВА ПРОМ`;
-  const from = env.EMAIL_FROM?.trim() || 'ВИВА ПРОМ <onboarding@resend.dev>';
-  const isResendSandbox = from.toLowerCase().includes('@resend.dev');
 
-  // 1. If a verified custom domain is configured in Resend, prefer Resend first.
-  if (!isResendSandbox && env.RESEND_API_KEY?.trim()) {
-    const sent = await sendViaResend(env, toEmail, subject, html);
-    if (sent) return true;
-  }
-
-  // 2. Use Gmail Apps Script mailer (sends to ANY customer email address with $0/mo, no domain needed).
+  // 1. Prefer the dedicated Gmail Apps Script mailer (sends directly from vivapromnaracki@gmail.com to ANY customer).
   if (env.GMAIL_WEBHOOK_URL?.trim() && env.GMAIL_WEBHOOK_SECRET?.trim()) {
-    const sent = await sendViaGmailWebhook(env, toEmail, subject, html);
-    if (sent) return true;
+    return sendViaGmailWebhook(env, toEmail, subject, html, text);
   }
 
-  // 3. Fallback to Resend (works for owner testing email in sandbox mode).
+  // 2. Fallback to Resend only when GMAIL_WEBHOOK_URL is not configured.
   if (env.RESEND_API_KEY?.trim()) {
-    return sendViaResend(env, toEmail, subject, html);
+    return sendViaResend(env, toEmail, subject, html, text);
   }
 
   return false;
@@ -394,7 +486,7 @@ export async function dispatchOrderNotifications(
   const telegramSent = telegramRes.status === 'fulfilled' ? telegramRes.value : false;
 
   if (emailRes.status === 'rejected') {
-    console.error('Resend order email error:', emailRes.reason);
+    console.error('Order email error:', emailRes.reason);
   }
   if (telegramRes.status === 'rejected') {
     console.error('Telegram order alert error:', telegramRes.reason);

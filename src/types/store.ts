@@ -168,6 +168,7 @@ export interface CreateOrderResponse {
   ok: true;
   orderId: number;
   total_mkd: number;
+  items?: OrderItem[];
   emailSent: boolean;
   telegramSent: boolean;
 }
