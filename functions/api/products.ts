@@ -30,7 +30,12 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     const kategorija = url.searchParams.get('kategorija')?.trim() || '';
     const podkategorija = url.searchParams.get('podkategorija')?.trim() || '';
     const podPodkategorija = url.searchParams.get('pod_podkategorija')?.trim() || '';
-    const q = (url.searchParams.get('q')?.trim() || '').slice(0, 120);
+    const excludeOwn = url.searchParams.get('exclude_own') === '1';
+    const q = (
+      url.searchParams.get('q')?.trim() ||
+      url.searchParams.get('search')?.trim() ||
+      ''
+    ).slice(0, 120);
     const rawSort = url.searchParams.get('sort')?.trim() || '';
     const sort =
       rawSort === 'price_asc' || rawSort === 'price_desc' || rawSort === 'name_asc'
@@ -52,6 +57,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     if (kategorija) {
       whereClauses.push('kategorija = ?');
       bindings.push(kategorija);
+    } else if (excludeOwn) {
+      whereClauses.push("kategorija != 'Наши производи'");
     }
     if (podkategorija) {
       whereClauses.push('podkategorija = ?');
@@ -66,27 +73,39 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       const tokens = extractSearchTokens(q);
       for (const tok of tokens) {
         const tokUpper = tok.raw.toUpperCase();
+        const useStem = tok.stem && tok.stem !== tok.latin && tok.stem.length >= 4;
         whereClauses.push(
           `(
             search_text LIKE ? OR
             search_text LIKE ? OR
+            ${useStem ? 'search_text LIKE ? OR' : ''}
             sifra LIKE ? OR
+            slika_kod LIKE ? OR
             parent_sku LIKE ? OR
             parent_naziv LIKE ? OR
             naziv_mk LIKE ? OR
             naz_mat_original LIKE ? OR
-            varijanta_vrednost LIKE ?
+            varijanta_vrednost LIKE ? OR
+            kategorija LIKE ? OR
+            podkategorija LIKE ? OR
+            pod_podkategorija LIKE ?
           )`
         );
+        bindings.push(`%${tok.raw}%`, `%${tok.latin}%`);
+        if (useStem) {
+          bindings.push(`%${tok.stem}%`);
+        }
         bindings.push(
           `%${tok.raw}%`,
-          `%${tok.latin}%`,
           `%${tok.raw}%`,
           `%${tok.raw}%`,
           `%${tokUpper}%`,
           `%${tokUpper}%`,
           `%${tok.raw}%`,
-          `%${tokUpper}%`
+          `%${tokUpper}%`,
+          `%${tok.raw}%`,
+          `%${tok.raw}%`,
+          `%${tok.raw}%`
         );
       }
     }
@@ -110,7 +129,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     }
 
     let orderSql =
-      "ORDER BY CASE MIN(kategorija) WHEN 'Наши производи' THEN 0 WHEN 'Железарија' THEN 1 ELSE 2 END ASC, MIN(id) ASC";
+      "ORDER BY CASE MIN(kategorija) WHEN 'Наши производи' THEN 0 WHEN 'Алати и машини' THEN 1 WHEN 'Градина и двор' THEN 2 WHEN 'Водовод, канализација и црева' THEN 3 WHEN 'Шрафовска стока и оков' THEN 4 WHEN 'Електроматеријали и осветлување' THEN 5 WHEN 'Бои, лепаци и молерски прибор' THEN 6 WHEN 'Градежни материјали, метали и подови' THEN 7 WHEN 'Бања, санитарија и греење' THEN 8 WHEN 'ХТЗ опрема и скали' THEN 9 WHEN 'Домаќинство и организација' THEN 10 ELSE 11 END ASC, MIN(id) ASC";
     const orderBindings: (string | number)[] = [];
 
     if (sort === 'price_asc') {
@@ -121,9 +140,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     } else if (sort === 'name_asc') {
       orderSql = 'ORDER BY MIN(parent_naziv) ASC, MIN(id) ASC';
     } else if (q) {
+      const qUpper = q.toUpperCase();
       orderSql =
-        'ORDER BY MAX(CASE WHEN sifra = ? OR parent_sku = ? THEN 2 WHEN sifra LIKE ? THEN 1 ELSE 0 END) DESC, MIN(id) ASC';
-      orderBindings.push(q, q, `${q}%`);
+        'ORDER BY MAX(CASE WHEN sifra = ? OR slika_kod = ? OR parent_sku = ? THEN 4 WHEN sifra LIKE ? THEN 3 WHEN parent_naziv LIKE ? OR naziv_mk LIKE ? THEN 2 ELSE 1 END) DESC, MIN(id) ASC';
+      orderBindings.push(q, q, q, `${q}%`, `%${qUpper}%`, `%${qUpper}%`);
     }
 
     const groupQuery = `

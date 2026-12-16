@@ -95,14 +95,52 @@ export function buildSearchText(parts: Array<string | null | undefined>): string
   return Array.from(unique).join(' | ');
 }
 
-export function extractSearchTokens(query: string): Array<{ raw: string; latin: string }> {
+export interface SearchToken {
+  raw: string;
+  latin: string;
+  stem: string;
+}
+
+/**
+ * Light Macedonian Latin stemmer so singular/plural queries match each other
+ * (e.g. "ramka"/"ramki" -> "ramk", "cevka"/"cevki" -> "cevk", "srafovi" -> "sraf", "burgija"/"burgii" -> "burgi").
+ * Never stems SKUs/numbers or short words (< 5 chars).
+ */
+export function normalizeLatinStem(latin: string): string {
+  if (!latin || latin.length < 5 || /\d/.test(latin)) {
+    return latin;
+  }
+  if (latin.length >= 7 && (latin.endsWith('ovi') || latin.endsWith('evi'))) {
+    return latin.slice(0, -3);
+  }
+  if (latin.length >= 6 && (latin.endsWith('ija') || latin.endsWith('iia'))) {
+    return latin.slice(0, -2);
+  }
+  if (latin.length >= 6 && latin.endsWith('ii')) {
+    return latin.slice(0, -1);
+  }
+  if (
+    latin.length >= 5 &&
+    (latin.endsWith('a') ||
+      latin.endsWith('i') ||
+      latin.endsWith('o') ||
+      latin.endsWith('e'))
+  ) {
+    return latin.slice(0, -1);
+  }
+  return latin;
+}
+
+export function extractSearchTokens(query: string): SearchToken[] {
   const tokens = String(query || '')
     .trim()
     .split(/\s+/)
     .filter(Boolean)
-    .slice(0, 5);
-  return tokens.map((tok) => ({
-    raw: tok.toLowerCase(),
-    latin: toSimpleLatin(tok),
-  }));
+    .slice(0, 6);
+  return tokens.map((tok) => {
+    const raw = tok.toLowerCase();
+    const latin = toSimpleLatin(tok);
+    const stem = normalizeLatinStem(latin);
+    return { raw, latin, stem };
+  });
 }

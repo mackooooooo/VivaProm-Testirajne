@@ -89,6 +89,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         },
       });
 
+      await context.env.DB.prepare(
+        "UPDATE products SET image_status = 'verified' WHERE slika_kod = ?"
+      )
+        .bind(slikaKod)
+        .run()
+        .catch(() => null);
+
       const basePublic = (
         context.env.VITE_R2_PUBLIC_URL ||
         context.env.R2_PUBLIC_URL ||
@@ -130,6 +137,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     )
       .bind(slikaKod, verifiedMime, base64Data, updatedAt)
       .run();
+
+    await context.env.DB.prepare(
+      "UPDATE products SET image_status = 'verified' WHERE slika_kod = ?"
+    )
+      .bind(slikaKod)
+      .run()
+      .catch(() => null);
 
     const apiUrl = `/api/images/${encodeURIComponent(slikaKod)}.webp?v=${updatedAt}`;
 

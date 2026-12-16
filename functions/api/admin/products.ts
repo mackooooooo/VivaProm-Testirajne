@@ -70,6 +70,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       whereClauses.push('aktiven = 0');
     } else if (status === 'flagged' || flaggedLegacy === '1' || flaggedLegacy === 'true') {
       whereClauses.push("data_flag IS NOT NULL AND TRIM(data_flag) != ''");
+    } else if (status === 'image_review') {
+      whereClauses.push("image_status IN ('universal', 'missing')");
     }
 
     if (kategorija) {
@@ -131,7 +133,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       `SELECT p.id, p.parent_sku, p.parent_naziv, p.ima_varijanti, p.broj_varijanti,
               p.varijanta_tip, p.varijanta_vrednost, p.sifra, p.slika_kod, p.image_filename,
               p.naziv_mk, p.naz_mat_original, p.prodcenad, p.kategorija, p.podkategorija,
-              p.pod_podkategorija, p.data_flag, p.aktiven, p.opis_mk,
+              p.pod_podkategorija, p.data_flag, p.aktiven, p.opis_mk, p.image_status,
               COALESCE((SELECT pi.updated_at FROM product_images pi WHERE pi.slika_kod = p.slika_kod), '') AS custom_image_at,
               (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1) AS fallback_slika_kod,
               COALESCE((SELECT pi2.updated_at FROM product_images pi2 WHERE pi2.slika_kod = (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1)), '') AS fallback_custom_image_at
@@ -248,6 +250,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       naziv_mk,
       naz_mat_original,
       varijanta_vrednost,
+      kategorija,
       podkategorija,
       pod_podkategorija,
     ]);
@@ -268,8 +271,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
          parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
          varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
          naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-         pod_podkategorija, data_flag, aktiven, search_text, opis_mk
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`
+         pod_podkategorija, data_flag, aktiven, search_text, opis_mk, image_status
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, 'missing')`
     )
       .bind(
         parent_sku,
@@ -315,7 +318,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
               varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
               naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-              pod_podkategorija, data_flag, aktiven, opis_mk
+              pod_podkategorija, data_flag, aktiven, opis_mk, image_status
        FROM products WHERE id = ?`
     )
       .bind(newId)

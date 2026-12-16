@@ -39,6 +39,7 @@ export interface ProductRow {
   data_flag: string;
   aktiven: number;
   opis_mk: string;
+  image_status?: string;
   custom_image_at?: string;
   fallback_slika_kod?: string;
   fallback_custom_image_at?: string;
@@ -112,8 +113,16 @@ export interface QuoteRow {
 
 export const MAIN_CATEGORY_ORDER = [
   'Наши производи',
-  'Железарија',
-  'Дом и Градина',
+  'Алати и машини',
+  'Градина и двор',
+  'Водовод, канализација и црева',
+  'Шрафовска стока и оков',
+  'Електроматеријали и осветлување',
+  'Бои, лепаци и молерски прибор',
+  'Градежни материјали, метали и подови',
+  'Бања, санитарија и греење',
+  'ХТЗ опрема и скали',
+  'Домаќинство и организација',
 ] as const;
 
 export const ALLOWED_ORDER_STATUSES = [

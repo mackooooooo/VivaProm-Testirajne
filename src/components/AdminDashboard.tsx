@@ -78,7 +78,7 @@ const ORDER_STATUSES: OrderStatus[] = [
 
 const QUOTE_STATUSES: QuoteStatus[] = ['Ново', 'Одговорено', 'Завршено'];
 
-type ProductStatusFilter = 'all' | 'active' | 'inactive' | 'flagged';
+type ProductStatusFilter = 'all' | 'active' | 'inactive' | 'flagged' | 'image_review';
 
 interface AdminDashboardProps {
   onNavigateStore: () => void;
@@ -460,7 +460,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       setProducts((prev) =>
         prev.map((p) =>
           p.slika_kod === product.slika_kod
-            ? { ...p, custom_image_at: versionTs }
+            ? { ...p, custom_image_at: versionTs, image_status: 'verified' }
             : p.fallback_slika_kod === product.slika_kod
               ? { ...p, fallback_custom_image_at: versionTs }
               : p
@@ -1280,6 +1280,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                     <option value="all">Сите статуси</option>
                     <option value="active">Само активни</option>
                     <option value="inactive">Само неактивни</option>
+                    <option value="image_review">За проверка на слика</option>
                     <option value="flagged">Само означени (data_flag)</option>
                   </select>
 
@@ -1509,6 +1510,24 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                                     ({product.broj_varijanti} варијанти)
                                   </span>
                                 )}
+                              </div>
+                            )}
+                            {product.image_status === 'missing' && (
+                              <div
+                                data-testid={`img-warn-${product.sifra}`}
+                                className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-[10px] font-semibold text-red-700"
+                              >
+                                <AlertTriangle className="w-3 h-3 shrink-0 text-red-600" />
+                                <span>Нема слика — прикачи</span>
+                              </div>
+                            )}
+                            {product.image_status === 'universal' && !product.custom_image_at && (
+                              <div
+                                data-testid={`img-warn-${product.sifra}`}
+                                className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800"
+                              >
+                                <AlertTriangle className="w-3 h-3 shrink-0 text-amber-600" />
+                                <span>Универзална слика — замени со реална</span>
                               </div>
                             )}
                             {product.data_flag && (
@@ -1800,7 +1819,11 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                 webpBlob
               );
               const versionTs = uploaded.updatedAt || String(Date.now());
-              updatedProduct = { ...updatedProduct, custom_image_at: versionTs };
+              updatedProduct = {
+                ...updatedProduct,
+                custom_image_at: versionTs,
+                image_status: 'verified',
+              };
               setImageCacheBust((prev) => ({
                 ...prev,
                 [updatedProduct.slika_kod]: Date.now(),

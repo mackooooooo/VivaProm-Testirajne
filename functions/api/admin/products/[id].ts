@@ -151,7 +151,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       `SELECT p.id, p.parent_sku, p.parent_naziv, p.ima_varijanti, p.broj_varijanti,
               p.varijanta_tip, p.varijanta_vrednost, p.sifra, p.slika_kod, p.image_filename,
               p.naziv_mk, p.naz_mat_original, p.prodcenad, p.kategorija, p.podkategorija,
-              p.pod_podkategorija, p.data_flag, p.aktiven, p.opis_mk,
+              p.pod_podkategorija, p.data_flag, p.aktiven, p.opis_mk, p.image_status,
               COALESCE((SELECT pi.updated_at FROM product_images pi WHERE pi.slika_kod = p.slika_kod), '') AS custom_image_at,
               (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1) AS fallback_slika_kod,
               COALESCE((SELECT pi2.updated_at FROM product_images pi2 WHERE pi2.slika_kod = (SELECT p2.slika_kod FROM products p2 WHERE p2.parent_sku = p.parent_sku ORDER BY p2.id ASC LIMIT 1)), '') AS fallback_custom_image_at
@@ -168,6 +168,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
         product.naziv_mk,
         product.naz_mat_original,
         product.varijanta_vrednost,
+        product.kategorija,
         product.podkategorija,
         product.pod_podkategorija,
       ]);

@@ -6,6 +6,7 @@ interface ProductStatsRow {
   totalSkus: number;
   activeSkus: number;
   flaggedCount: number;
+  imageReviewCount: number;
 }
 
 interface OrderStatsRow {
@@ -29,7 +30,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
            COUNT(DISTINCT parent_sku) AS totalArticles,
            COUNT(*) AS totalSkus,
            COALESCE(SUM(CASE WHEN aktiven = 1 THEN 1 ELSE 0 END), 0) AS activeSkus,
-           COALESCE(SUM(CASE WHEN data_flag IS NOT NULL AND TRIM(data_flag) != '' THEN 1 ELSE 0 END), 0) AS flaggedCount
+           COALESCE(SUM(CASE WHEN data_flag IS NOT NULL AND TRIM(data_flag) != '' THEN 1 ELSE 0 END), 0) AS flaggedCount,
+           COALESCE(SUM(CASE WHEN image_status IN ('universal', 'missing') THEN 1 ELSE 0 END), 0) AS imageReviewCount
          FROM products`
       ).first<ProductStatsRow>(),
       context.env.DB.prepare(
@@ -55,6 +57,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         totalSkus: Number(prodStats?.totalSkus ?? 0),
         activeSkus: Number(prodStats?.activeSkus ?? 0),
         flaggedCount: Number(prodStats?.flaggedCount ?? 0),
+        imageReviewCount: Number(prodStats?.imageReviewCount ?? 0),
         totalOrders: Number(orderStats?.totalOrders ?? 0),
         newOrders: Number(orderStats?.newOrders ?? 0),
         totalQuotes: Number(quoteStats?.totalQuotes ?? 0),

@@ -13,6 +13,7 @@ import type {
   ProductsResponse,
   QuoteRecord,
   QuoteStatus,
+  SearchSuggestionsResponse,
   SortOption,
 } from '../types/store';
 
@@ -26,6 +27,7 @@ export class AdminAuthError extends Error {
 }
 
 export const DEFAULT_MEDIA_CDN_URL = 'https://vivaprom-images.pages.dev';
+export const MEDIA_ASSET_VERSION = '20261216v4';
 
 export const R2_PUBLIC_URL = (
   (import.meta.env.VITE_R2_PUBLIC_URL as string | undefined) ||
@@ -46,7 +48,8 @@ export function getProductImageUrl(slikaKod: string, cacheBust?: number): string
   const base = R2_PUBLIC_URL
     ? `${R2_PUBLIC_URL}/${safeKod}.webp`
     : `/api/images/${safeKod}.webp`;
-  return cacheBust ? `${base}?v=${cacheBust}` : base;
+  const v = cacheBust ? String(cacheBust) : MEDIA_ASSET_VERSION;
+  return `${base}?v=${v}`;
 }
 
 export function buildViberOrderUrl(params: {
@@ -117,6 +120,7 @@ export async function fetchProducts(
     kategorija?: string;
     podkategorija?: string;
     pod_podkategorija?: string;
+    exclude_own?: boolean;
     q?: string;
     sort?: SortOption;
     page?: number;
@@ -130,6 +134,7 @@ export async function fetchProducts(
   if (params.pod_podkategorija) {
     search.set('pod_podkategorija', params.pod_podkategorija);
   }
+  if (params.exclude_own) search.set('exclude_own', '1');
   if (params.q?.trim()) search.set('q', params.q.trim());
   if (params.sort) search.set('sort', params.sort);
   if (params.page && params.page > 1) search.set('page', String(params.page));
@@ -138,6 +143,18 @@ export async function fetchProducts(
   const qs = search.toString();
   const res = await fetch(`/api/products${qs ? `?${qs}` : ''}`, { signal });
   return parseJsonOrThrow<ProductsResponse>(res);
+}
+
+export async function fetchProductSearchSuggestions(
+  q: string,
+  limit = 8,
+  signal?: AbortSignal
+): Promise<SearchSuggestionsResponse> {
+  const search = new URLSearchParams();
+  search.set('q', q.trim());
+  search.set('limit', String(limit));
+  const res = await fetch(`/api/products/search?${search.toString()}`, { signal });
+  return parseJsonOrThrow<SearchSuggestionsResponse>(res);
 }
 
 export async function fetchProductByParentSku(
@@ -267,7 +284,7 @@ export async function fetchAdminProducts(
     kategorija?: string;
     podkategorija?: string;
     pod_podkategorija?: string;
-    status?: 'all' | 'active' | 'inactive' | 'flagged';
+    status?: 'all' | 'active' | 'inactive' | 'flagged' | 'image_review';
     page?: number;
     limit?: number;
   }

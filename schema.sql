@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS products (
   data_flag TEXT DEFAULT '',
   aktiven INTEGER DEFAULT 1,
   search_text TEXT DEFAULT '',
-  opis_mk TEXT NOT NULL DEFAULT ''
+  opis_mk TEXT NOT NULL DEFAULT '',
+  image_status TEXT NOT NULL DEFAULT 'verified'
 );
 
 CREATE INDEX IF NOT EXISTS idx_products_parent_sku ON products (parent_sku);

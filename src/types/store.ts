@@ -19,6 +19,7 @@ export interface Product {
   data_flag: string;
   aktiven: number;
   opis_mk?: string;
+  image_status?: 'verified' | 'universal' | 'missing' | string;
   custom_image_at?: string;
   fallback_custom_image_at?: string;
 }
@@ -130,6 +131,28 @@ export interface AdminProductsResponse {
   totalPages: number;
 }
 
+export interface SearchSuggestionItem {
+  parent_sku: string;
+  parent_naziv: string;
+  ima_varijanti: number;
+  broj_varijanti: number;
+  default_sifra: string;
+  default_slika_kod: string;
+  custom_image_at?: string;
+  min_price: number;
+  max_price: number;
+  kategorija: string;
+  podkategorija: string;
+  pod_podkategorija: string;
+}
+
+export interface SearchSuggestionsResponse {
+  ok: true;
+  query: string;
+  total: number;
+  items: SearchSuggestionItem[];
+}
+
 export interface AdminStatsResponse {
   ok: true;
   totalArticles: number;
@@ -140,6 +163,7 @@ export interface AdminStatsResponse {
   newQuotes: number;
   totalQuotes: number;
   flaggedCount: number;
+  imageReviewCount?: number;
 }
 
 export type SortOption = '' | 'price_asc' | 'price_desc' | 'name_asc';

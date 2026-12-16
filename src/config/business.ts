@@ -45,9 +45,9 @@ export const BUSINESS_CONFIG = {
 
 export const MEDIA_ASSETS = {
   heroWarehouse: '/src/assets/images/hero_warehouse_yard_1796698680950.jpg',
-  catNashiProizvodi: '/src/assets/images/cat_nashi_proizvodi.jpg',
-  catZelezarija: '/src/assets/images/cat_zelezarija.jpg',
-  catDomIGradina: '/src/assets/images/cat_dom_i_gradina.jpg',
+  catNashiProizvodi: '/categories/nashi-proizvodi.jpg',
+  catZelezarija: '/categories/alati.jpg',
+  catDomIGradina: '/categories/gradina.jpg',
   catConcreteBlocks: '/src/assets/images/cat_concrete_blocks_1796698681226.jpg',
   catCementMortar: '/src/assets/images/cat_cement_mortar_1796698683284.jpg',
   catSteelRebar: '/src/assets/images/cat_steel_rebar_1796698682764.jpg',
@@ -55,8 +55,89 @@ export const MEDIA_ASSETS = {
   promoConcreteMixer: '/src/assets/images/promo_concrete_mixer_1796698684826.jpg',
 } as const;
 
+export interface HardwareCategoryMeta {
+  name: string;
+  slug: string;
+  image: string;
+  shortDesc: string;
+}
+
+export const OWN_PRODUCTION_CATEGORY_NAME = 'Наши производи';
+
+export const HARDWARE_CATEGORIES_META: readonly HardwareCategoryMeta[] = [
+  {
+    name: 'Алати и машини',
+    slug: 'alati',
+    image: '/categories/alati.jpg',
+    shortDesc: 'Електрични, акумулаторски и рачни алати, пили, бургии, брусилки и прибор',
+  },
+  {
+    name: 'Градина и двор',
+    slug: 'gradina',
+    image: '/categories/gradina.jpg',
+    shortDesc: 'Тримери, косилки, градинарски макази, наводнување, мрежи и фолии',
+  },
+  {
+    name: 'Водовод, канализација и црева',
+    slug: 'vodovod',
+    image: '/categories/vodovod.jpg',
+    shortDesc: 'Црева, ПВЦ и ППР цевки, фитинг и спојки, месингани вентили и пумпи',
+  },
+  {
+    name: 'Шрафовска стока и оков',
+    slug: 'srafovi',
+    image: '/categories/srafovi.jpg',
+    shortDesc: 'Шрафови, завртки, навртки, типли, шајки, брави, рачки, шарки и ланци',
+  },
+  {
+    name: 'Електроматеријали и осветлување',
+    slug: 'elektrika',
+    image: '/categories/elektrika.jpg',
+    shortDesc: 'Модуларни рамки, штекери, прекидачи, кабли, осигурачи и ЛЕД осветлување',
+  },
+  {
+    name: 'Бои, лепаци и молерски прибор',
+    slug: 'boi',
+    image: '/categories/boi.jpg',
+    shortDesc: 'Бои, лакови, спрејови, силикони, пурпени, четки, ваљаци и траки',
+  },
+  {
+    name: 'Градежни материјали, метали и подови',
+    slug: 'gradezni',
+    image: '/categories/gradezni.jpg',
+    shortDesc: 'Цемент, малтер, изолација, арматура, профили, дрво, плочки и ламинат',
+  },
+  {
+    name: 'Бања, санитарија и греење',
+    slug: 'sanitarija',
+    image: '/categories/sanitarija.jpg',
+    shortDesc: 'Батерии, славини, туш сетови, санитарија, бојлери, сифони и греење',
+  },
+  {
+    name: 'ХТЗ опрема и скали',
+    slug: 'htz',
+    image: '/categories/htz.jpg',
+    shortDesc: 'Работни чевли, ракавици, шлемови, заштитна облека и алуминиумски скали',
+  },
+  {
+    name: 'Домаќинство и организација',
+    slug: 'domakinstvo',
+    image: '/categories/domakinstvo.jpg',
+    shortDesc: 'Кутии и организатори за алат, кофи, метли и секојдневна опрема за дом',
+  },
+] as const;
+
 export const MAIN_CATEGORY_IMAGES: Record<string, string> = {
-  'Наши производи': MEDIA_ASSETS.catNashiProizvodi,
-  'Железарија': MEDIA_ASSETS.catZelezarija,
-  'Дом и Градина': MEDIA_ASSETS.catDomIGradina,
+  [OWN_PRODUCTION_CATEGORY_NAME]: '/categories/nashi-proizvodi.jpg',
+  ...Object.fromEntries(HARDWARE_CATEGORIES_META.map((c) => [c.name, c.image])),
+};
+
+export const CATEGORY_BY_SLUG: Record<string, string> = {
+  'nashi-proizvodi': OWN_PRODUCTION_CATEGORY_NAME,
+  ...Object.fromEntries(HARDWARE_CATEGORIES_META.map((c) => [c.slug, c.name])),
+};
+
+export const SLUG_BY_CATEGORY: Record<string, string> = {
+  [OWN_PRODUCTION_CATEGORY_NAME]: 'nashi-proizvodi',
+  ...Object.fromEntries(HARDWARE_CATEGORIES_META.map((c) => [c.name, c.slug])),
 };
