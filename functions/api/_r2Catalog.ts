@@ -910,3 +910,70 @@ export async function deleteUploadedProductImage(
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// D1-quota resilience helpers for Orders & Quotes (only used if D1 hits quota)
+// ---------------------------------------------------------------------------
+
+export interface FallbackOrderRecord {
+  id: number;
+  customer_name: string;
+  customer_email: string;
+  phone: string;
+  address: string;
+  note: string;
+  items_json: string;
+  total_mkd: number;
+  status: string;
+  created_at: string;
+}
+
+export interface FallbackQuoteRecord {
+  id: number;
+  reference: string;
+  customer_name: string;
+  phone: string;
+  email: string;
+  delivery_place: string;
+  materials_list: string;
+  has_photo: boolean;
+  photo_url: string;
+  status: string;
+  created_at: string;
+}
+
+export async function readFallbackOrders(env: Env): Promise<FallbackOrderRecord[]> {
+  if (!hasCatalogStore(env)) return [];
+  const res = await readCatalogJson<FallbackOrderRecord[]>(env, 'orders_fallback.json').catch(
+    () => null
+  );
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function writeFallbackOrders(
+  env: Env,
+  orders: FallbackOrderRecord[]
+): Promise<void> {
+  if (!hasCatalogStore(env)) return;
+  await writeCatalogJson(env, 'orders_fallback.json', orders.slice(0, 200)).catch(
+    () => null
+  );
+}
+
+export async function readFallbackQuotes(env: Env): Promise<FallbackQuoteRecord[]> {
+  if (!hasCatalogStore(env)) return [];
+  const res = await readCatalogJson<FallbackQuoteRecord[]>(env, 'quotes_fallback.json').catch(
+    () => null
+  );
+  return Array.isArray(res?.data) ? res.data : [];
+}
+
+export async function writeFallbackQuotes(
+  env: Env,
+  quotes: FallbackQuoteRecord[]
+): Promise<void> {
+  if (!hasCatalogStore(env)) return;
+  await writeCatalogJson(env, 'quotes_fallback.json', quotes.slice(0, 200)).catch(
+    () => null
+  );
+}

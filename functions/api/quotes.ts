@@ -1,3 +1,4 @@
+import { readFallbackQuotes, writeFallbackQuotes } from './_r2Catalog';
 import {
   checkAndIncrementRateLimit,
   detectVerifiedImageType,
@@ -234,24 +235,48 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       }
     }
 
-    const insertResult = await context.env.DB.prepare(
-      `INSERT INTO quotes (reference, customer_name, phone, email, delivery_place, materials_list, photo_key, photo_data, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Ново')`
-    )
-      .bind(
+    let quoteId = 0;
+    const hasPhoto = Boolean(photoKey || photoData);
+    try {
+      const insertResult = await context.env.DB.prepare(
+        `INSERT INTO quotes (reference, customer_name, phone, email, delivery_place, materials_list, photo_key, photo_data, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Ново')`
+      )
+        .bind(
+          reference,
+          customer_name,
+          phone,
+          email,
+          delivery_place,
+          materials_list,
+          photoKey,
+          photoData
+        )
+        .run();
+      quoteId = Number(insertResult.meta?.last_row_id ?? 0);
+    } catch (insertErr) {
+      if (!isD1QuotaError(insertErr)) throw insertErr;
+      console.warn('Quote D1 insert quota fallback — persisting to KV fallback:', insertErr);
+      quoteId = Math.floor(Date.now() / 1000) % 1000000;
+      const fbQuotes = await readFallbackQuotes(context.env);
+      fbQuotes.unshift({
+        id: quoteId,
         reference,
         customer_name,
         phone,
         email,
         delivery_place,
         materials_list,
-        photoKey,
-        photoData
-      )
-      .run();
+        has_photo: hasPhoto,
+        photo_url: hasPhoto
+          ? `/api/quotes/photo/${quoteId}?ref=${encodeURIComponent(reference)}`
+          : '',
+        status: 'Ново',
+        created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+      });
+      await writeFallbackQuotes(context.env, fbQuotes);
+    }
 
-    const quoteId = Number(insertResult.meta?.last_row_id ?? 0);
-    const hasPhoto = Boolean(photoKey || photoData);
     const photoUrl = hasPhoto
       ? `/api/quotes/photo/${quoteId}?ref=${encodeURIComponent(reference)}`
       : '';

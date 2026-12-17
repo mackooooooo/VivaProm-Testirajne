@@ -8,6 +8,8 @@ import {
   hasCatalogStore,
   isValidShardId,
   readCatalogJson,
+  readFallbackOrders,
+  writeFallbackOrders,
   type ShardSkuRecord,
   type SifraShardIndex,
 } from './_r2Catalog';
@@ -218,14 +220,16 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       }
     }
 
-    // 5b. Check D1 fake-order blocklist (`blocked_contacts` by phone digits or email)
+    // 5b. Check D1 fake-order blocklist (`blocked_contacts` by phone digits, email, or IP)
     try {
       const blocked = await context.env.DB.prepare(
         `SELECT id FROM blocked_contacts
-         WHERE contact_value = ? OR contact_value = ? OR contact_value = ?
+         WHERE (phone != '' AND (phone = ? OR phone = ?))
+            OR (email != '' AND LOWER(email) = ?)
+            OR (ip != '' AND ip = ?)
          LIMIT 1`
       )
-        .bind(phoneDigits, phone.trim(), customer_email.toLowerCase())
+        .bind(phoneDigits, phone.trim(), customer_email.toLowerCase(), ip)
         .first<{ id: number }>();
       if (blocked) {
         return errorResponse(
@@ -325,6 +329,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const items_json = JSON.stringify(authoritativeItems);
 
     let orderId = 0;
+    const createdAt = new Date();
+    const createdAtIso = createdAt.toISOString().replace('T', ' ').slice(0, 19);
     try {
       const insertResult = await context.env.DB.prepare(
         `INSERT INTO orders (customer_name, customer_email, phone, address, note, items_json, total_mkd, status)
@@ -343,10 +349,23 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       orderId = Number(insertResult.meta?.last_row_id ?? 0);
     } catch (insertErr) {
       if (!isD1QuotaError(insertErr)) throw insertErr;
-      console.warn('Order D1 insert quota fallback — continuing to dispatch notifications:', insertErr);
+      console.warn('Order D1 insert quota fallback — persisting to KV fallback:', insertErr);
       orderId = Math.floor(Date.now() / 1000) % 1000000;
+      const fbOrders = await readFallbackOrders(context.env);
+      fbOrders.unshift({
+        id: orderId,
+        customer_name,
+        customer_email,
+        phone,
+        address,
+        note: fullNote,
+        items_json,
+        total_mkd,
+        status: 'Ново',
+        created_at: createdAtIso,
+      });
+      await writeFallbackOrders(context.env, fbOrders);
     }
-    const createdAt = new Date();
 
     const { emailSent, telegramSent } = await dispatchOrderNotifications(context.env, {
       orderId,

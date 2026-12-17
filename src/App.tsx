@@ -661,6 +661,15 @@ function currentHref(): string {
   return `${window.location.pathname}${window.location.search}`;
 }
 
+function isAdminRoute(href: string): boolean {
+  const pathname = href.split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
+  return (
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname.endsWith('/admin')
+  );
+}
+
 export default function App() {
   const [locationHref, setLocationHref] = useState<string>(currentHref);
 
@@ -669,6 +678,18 @@ export default function App() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  const isAdmin = isAdminRoute(locationHref);
+
+  useEffect(() => {
+    if (isAdmin && typeof window !== 'undefined') {
+      const cleanPath = window.location.pathname.replace(/\/+$/, '');
+      if (cleanPath !== '/admin') {
+        window.history.replaceState({}, '', '/admin');
+        setLocationHref('/admin');
+      }
+    }
+  }, [isAdmin, locationHref]);
 
   const navigate = useCallback(
     (to: string, opts?: { preserveScroll?: boolean; replace?: boolean }) => {
@@ -685,7 +706,7 @@ export default function App() {
     []
   );
 
-  if (locationHref.startsWith('/admin')) {
+  if (isAdmin) {
     return <AdminDashboard onNavigateStore={() => navigate('/')} />;
   }
 

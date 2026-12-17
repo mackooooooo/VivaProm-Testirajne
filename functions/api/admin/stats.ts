@@ -1,4 +1,9 @@
-import { readCatalogJson, type CatalogMeta } from '../_r2Catalog';
+import {
+  readCatalogJson,
+  readFallbackOrders,
+  readFallbackQuotes,
+  type CatalogMeta,
+} from '../_r2Catalog';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 import { requireAdminAuth } from './_auth';
 
@@ -15,7 +20,7 @@ interface QuoteStatsRow {
 /**
  * GET /api/admin/stats
  * Zero D1 product reads: product/image stats come from R2/KV catalog_meta.json,
- * while D1 only answers tiny COUNT(*) queries on orders & quotes (~2 rows).
+ * while D1 only answers tiny COUNT(*) queries on orders & quotes (with KV fallback if D1 hits quota).
  */
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const authError = await requireAdminAuth(context.request, context.env);
@@ -25,7 +30,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const ordersOnly = url.searchParams.get('orders_only') === '1';
 
   try {
-    const [orderStats, quoteStats, meta] = await Promise.all([
+    let orderStats: OrderStatsRow | null = null;
+    let quoteStats: QuoteStatsRow | null = null;
+
+    const [d1Orders, d1Quotes, meta] = await Promise.all([
       context.env.DB.prepare(
         `SELECT
            COUNT(*) AS totalOrders,
@@ -33,7 +41,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
          FROM orders`
       )
         .first<OrderStatsRow>()
-        .catch(() => ({ totalOrders: 0, newOrders: 0 })),
+        .catch(() => null),
       context.env.DB.prepare(
         `SELECT
            COUNT(*) AS totalQuotes,
@@ -41,7 +49,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
          FROM quotes`
       )
         .first<QuoteStatsRow>()
-        .catch(() => ({ totalQuotes: 0, newQuotes: 0 })),
+        .catch(() => null),
       ordersOnly
         ? Promise.resolve(null)
         : readCatalogJson<CatalogMeta>(context.env, 'catalog_meta.json')
@@ -49,14 +57,34 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
             .catch(() => null),
     ]);
 
+    if (d1Orders) {
+      orderStats = d1Orders;
+    } else {
+      const fbOrders = await readFallbackOrders(context.env);
+      orderStats = {
+        totalOrders: fbOrders.length,
+        newOrders: fbOrders.filter((o) => o.status === 'Ново').length,
+      };
+    }
+
+    if (d1Quotes) {
+      quoteStats = d1Quotes;
+    } else {
+      const fbQuotes = await readFallbackQuotes(context.env);
+      quoteStats = {
+        totalQuotes: fbQuotes.length,
+        newQuotes: fbQuotes.filter((q) => q.status === 'Ново').length,
+      };
+    }
+
     if (ordersOnly) {
       return jsonResponse(
         {
           ok: true,
-          totalOrders: Number(orderStats?.totalOrders ?? 0),
-          newOrders: Number(orderStats?.newOrders ?? 0),
-          totalQuotes: Number(quoteStats?.totalQuotes ?? 0),
-          newQuotes: Number(quoteStats?.newQuotes ?? 0),
+          totalOrders: Number(orderStats.totalOrders ?? 0),
+          newOrders: Number(orderStats.newOrders ?? 0),
+          totalQuotes: Number(quoteStats.totalQuotes ?? 0),
+          newQuotes: Number(quoteStats.newQuotes ?? 0),
         },
         200,
         { 'Cache-Control': 'no-store' }
@@ -81,10 +109,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         uncertainImagesCount,
         universalImagesCount,
         verifiedImagesCount,
-        totalOrders: Number(orderStats?.totalOrders ?? 0),
-        newOrders: Number(orderStats?.newOrders ?? 0),
-        totalQuotes: Number(quoteStats?.totalQuotes ?? 0),
-        newQuotes: Number(quoteStats?.newQuotes ?? 0),
+        totalOrders: Number(orderStats.totalOrders ?? 0),
+        newOrders: Number(orderStats.newOrders ?? 0),
+        totalQuotes: Number(quoteStats.totalQuotes ?? 0),
+        newQuotes: Number(quoteStats.newQuotes ?? 0),
       },
       200,
       { 'Cache-Control': 'no-store' }

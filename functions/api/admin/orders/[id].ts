@@ -1,8 +1,10 @@
+import { readFallbackOrders, writeFallbackOrders } from '../../_r2Catalog';
 import {
   getClientIp,
   readBoundedJson,
   recordAdminAuditLog,
 } from '../../_security';
+import { isD1QuotaError } from '../../_shared/catalogFallback';
 import {
   ALLOWED_ORDER_STATUSES,
   errorResponse,
@@ -39,31 +41,49 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       );
     }
 
-    const updated = await context.env.DB.prepare(
-      'UPDATE orders SET status = ? WHERE id = ?'
-    )
-      .bind(status, id)
-      .run();
+    let updatedOrder: OrderRow | null = null;
+    try {
+      const updated = await context.env.DB.prepare(
+        'UPDATE orders SET status = ? WHERE id = ?'
+      )
+        .bind(status, id)
+        .run();
 
-    if ((updated.meta?.changes ?? 0) === 0) {
-      return errorResponse('Нарачката не е пронајдена.', 404);
+      if ((updated.meta?.changes ?? 0) > 0) {
+        updatedOrder = await context.env.DB.prepare(
+          `SELECT id, customer_name, customer_email, phone, address, note, items_json, total_mkd, status, created_at
+           FROM orders WHERE id = ?`
+        )
+          .bind(id)
+          .first<OrderRow>();
+      }
+    } catch (dbErr) {
+      if (!isD1QuotaError(dbErr)) throw dbErr;
     }
 
-    const order = await context.env.DB.prepare(
-      `SELECT id, customer_name, customer_email, phone, address, note, items_json, total_mkd, status, created_at
-       FROM orders WHERE id = ?`
-    )
-      .bind(id)
-      .first<OrderRow>();
+    // Keep KV fallback in sync (or update it when D1 is throttled)
+    const fallbackOrders = await readFallbackOrders(context.env);
+    const fbIdx = fallbackOrders.findIndex((o) => o.id === id);
+    if (fbIdx !== -1) {
+      fallbackOrders[fbIdx] = { ...fallbackOrders[fbIdx], status };
+      await writeFallbackOrders(context.env, fallbackOrders);
+      if (!updatedOrder) {
+        updatedOrder = fallbackOrders[fbIdx];
+      }
+    }
+
+    if (!updatedOrder) {
+      return errorResponse('Нарачката не е пронајдена.', 404);
+    }
 
     await recordAdminAuditLog(
       context.env.DB,
       'order_status_update',
       `order:${id}->${status}`,
       getClientIp(context.request)
-    );
+    ).catch(() => null);
 
-    return jsonResponse({ ok: true, order }, 200, {
+    return jsonResponse({ ok: true, order: updatedOrder }, 200, {
       'Cache-Control': 'no-store',
     });
   } catch (err) {
@@ -82,11 +102,24 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
       return errorResponse('Невалиден ID на нарачка.', 400);
     }
 
-    const res = await context.env.DB.prepare('DELETE FROM orders WHERE id = ?')
-      .bind(id)
-      .run();
+    let deletedAny = false;
+    try {
+      const res = await context.env.DB.prepare('DELETE FROM orders WHERE id = ?')
+        .bind(id)
+        .run();
+      if ((res.meta?.changes ?? 0) > 0) deletedAny = true;
+    } catch (dbErr) {
+      if (!isD1QuotaError(dbErr)) throw dbErr;
+    }
 
-    if ((res.meta?.changes ?? 0) === 0) {
+    const fallbackOrders = await readFallbackOrders(context.env);
+    const nextFallback = fallbackOrders.filter((o) => o.id !== id);
+    if (nextFallback.length !== fallbackOrders.length) {
+      await writeFallbackOrders(context.env, nextFallback);
+      deletedAny = true;
+    }
+
+    if (!deletedAny) {
       return errorResponse('Нарачката не е пронајдена.', 404);
     }
 
@@ -95,7 +128,7 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
       'order_delete',
       `order:${id}`,
       getClientIp(context.request)
-    );
+    ).catch(() => null);
 
     return jsonResponse({ ok: true, deletedId: id }, 200, {
       'Cache-Control': 'no-store',
