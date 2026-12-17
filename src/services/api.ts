@@ -1,6 +1,7 @@
 import { BUSINESS_CONFIG } from '../config/business';
 import {
   invalidateCatalogCache,
+  queryAllStaticCategories,
   queryCatalogCategories,
   queryCatalogProductByParentSku,
   queryCatalogProducts,
@@ -122,6 +123,10 @@ export async function fetchCategories(
   _signal?: AbortSignal
 ): Promise<CategoriesResponse> {
   return queryCatalogCategories();
+}
+
+export async function fetchAllCatalogCategories(): Promise<CategoriesResponse> {
+  return queryAllStaticCategories();
 }
 
 export async function fetchProducts(
@@ -379,6 +384,35 @@ export async function deleteAdminProduct(
     ok: true;
     deletedId: number;
     deletedSlikaKod: string;
+  }>(res, true);
+  invalidateCatalogCache();
+  return data;
+}
+
+export async function bulkUpdateAdminProductStatus(
+  token: string,
+  action: 'deactivate_all' | 'activate_all'
+): Promise<{
+  ok: true;
+  action: 'deactivate_all' | 'activate_all';
+  affectedRows: number;
+  activeSkus: number;
+  defaultActive: boolean;
+}> {
+  const res = await fetch('/api/admin/products/bulk-status', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ action }),
+  });
+  const data = await parseJsonOrThrow<{
+    ok: true;
+    action: 'deactivate_all' | 'activate_all';
+    affectedRows: number;
+    activeSkus: number;
+    defaultActive: boolean;
   }>(res, true);
   invalidateCatalogCache();
   return data;

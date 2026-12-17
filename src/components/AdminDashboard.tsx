@@ -32,6 +32,7 @@ import {
   AdminAuthError,
   adminLogin,
   adminLogout,
+  bulkUpdateAdminProductStatus,
   createAdminProduct,
   deleteAdminOrder,
   deleteAdminProduct,
@@ -40,7 +41,7 @@ import {
   fetchAdminProducts,
   fetchAdminQuotes,
   fetchAdminStats,
-  fetchCategories,
+  fetchAllCatalogCategories,
   updateAdminOrderStatus,
   updateAdminProduct,
   updateAdminQuoteStatus,
@@ -188,6 +189,10 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [bulkStatusModal, setBulkStatusModal] = useState<
+    'deactivate_all' | 'activate_all' | null
+  >(null);
+  const [bulkStatusBusy, setBulkStatusBusy] = useState(false);
 
   const handleLogout = useCallback((reason?: string) => {
     setToken((prevToken) => {
@@ -234,9 +239,9 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     window.setTimeout(() => setQuoteFeedback(null), 4000);
   };
 
-  // Load categories tree for cascading dropdowns
+  // Load full categories tree for admin cascading dropdowns (always keeps all 11/53/214 options even when 0 products are active)
   useEffect(() => {
-    fetchCategories()
+    fetchAllCatalogCategories()
       .then((data) => setCategories(data.categories))
       .catch(() => null);
   }, []);
@@ -357,20 +362,22 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     [selectedMainCatNode, podFilter]
   );
 
-  // Close delete confirm / quote photo modals on Escape
+  // Close delete confirm / bulk status / quote photo modals on Escape
   useEffect(() => {
-    if (!zoomedQuotePhoto && !deletingProduct) return;
+    if (!zoomedQuotePhoto && !deletingProduct && !bulkStatusModal) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (zoomedQuotePhoto) {
         setZoomedQuotePhoto(null);
+      } else if (bulkStatusModal && !bulkStatusBusy) {
+        setBulkStatusModal(null);
       } else if (deletingProduct && !deletingBusy) {
         setDeletingProduct(null);
       }
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [zoomedQuotePhoto, deletingProduct, deletingBusy]);
+  }, [zoomedQuotePhoto, deletingProduct, deletingBusy, bulkStatusModal, bulkStatusBusy]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -549,6 +556,33 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       flashProductToast(msg, 'err');
     } finally {
       setDeletingBusy(false);
+    }
+  };
+
+  const handleConfirmBulkStatus = async () => {
+    if (!bulkStatusModal) return;
+    setBulkStatusBusy(true);
+    try {
+      const res = await bulkUpdateAdminProductStatus(token, bulkStatusModal);
+      setBulkStatusModal(null);
+      if (res.action === 'deactivate_all') {
+        flashProductToast(
+          `Деактивирани се ${formatCount(res.affectedRows)} артикли. Сега сите артикли се скриени од продавницата и можете да ги уредувате и активирате еден по еден.`
+        );
+      } else {
+        flashProductToast(
+          `Активирани се ${formatCount(res.affectedRows)} артикли. Каталогот е повторно видлив во продавницата.`
+        );
+      }
+      await Promise.all([loadProducts(), loadStats()]);
+    } catch (err) {
+      const msg = handleApiError(
+        err,
+        'Грешка при масовно ажурирање на статусот на артиклите.'
+      );
+      flashProductToast(msg, 'err');
+    } finally {
+      setBulkStatusBusy(false);
     }
   };
 
@@ -1373,7 +1407,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <select
                     data-testid="admin-status-filter"
                     value={statusFilter}
@@ -1390,6 +1424,30 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                     <option value="image_review">За проверка на слика</option>
                     <option value="flagged">Само означени (data_flag)</option>
                   </select>
+
+                  {(stats?.activeSkus ?? 1) > 0 && (
+                    <button
+                      type="button"
+                      data-testid="admin-deactivate-all-btn"
+                      onClick={() => setBulkStatusModal('deactivate_all')}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer whitespace-nowrap transition-colors"
+                    >
+                      <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Деактивирај ги сите</span>
+                    </button>
+                  )}
+
+                  {stats && stats.activeSkus < Math.max(0, stats.totalSkus - 10) && (
+                    <button
+                      type="button"
+                      data-testid="admin-activate-all-btn"
+                      onClick={() => setBulkStatusModal('activate_all')}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold cursor-pointer whitespace-nowrap transition-colors"
+                    >
+                      <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Активирај ги сите</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1462,6 +1520,68 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                 </select>
               </div>
             </div>
+
+            {stats && stats.activeSkus < Math.max(0, stats.totalSkus - 10) && (
+              <div
+                data-testid="admin-deactivated-banner"
+                className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900"
+              >
+                <div className="flex items-start gap-2.5">
+                  <EyeOff
+                    className="w-4 h-4 text-amber-600 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    {stats.activeSkus === 0 ? (
+                      <>
+                        <strong className="font-bold">
+                          Сите артикли се деактивирани (0 активни).
+                        </strong>{' '}
+                        Продавницата моментално не прикажува артикли. Уредете ги и кликнете на{' '}
+                        <span className="font-semibold">„Неактивен“ → „Активен“</span>{' '}
+                        (или во „Уреди“) за да ги објавувате еден по еден.
+                      </>
+                    ) : (
+                      <>
+                        <strong className="font-bold">
+                          Режим на постепено објавување:
+                        </strong>{' '}
+                        активни се{' '}
+                        <span className="font-bold tabular-nums">
+                          {formatCount(stats.activeSkus)}
+                        </span>{' '}
+                        од{' '}
+                        <span className="font-bold tabular-nums">
+                          {formatCount(stats.totalSkus)}
+                        </span>{' '}
+                        SKU артикли. Само активните артикли се видливи во продавницата.
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {stats.activeSkus > 0 && statusFilter !== 'active' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter('active');
+                        setProductsPage(1);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      Прикажи активни ({formatCount(stats.activeSkus)})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setBulkStatusModal('activate_all')}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    Активирај ги сите
+                  </button>
+                </div>
+              </div>
+            )}
 
             {productToast && (
               <div
@@ -2011,6 +2131,94 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
               >
                 {deletingBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Избриши трајно</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Bulk Deactivate / Activate All Products Modal */}
+      {bulkStatusModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="confirm-bulk-status-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !bulkStatusBusy) {
+              setBulkStatusModal(null);
+            }
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <span
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                  bulkStatusModal === 'deactivate_all'
+                    ? 'bg-rose-100 text-rose-600'
+                    : 'bg-emerald-100 text-emerald-600'
+                }`}
+              >
+                {bulkStatusModal === 'deactivate_all' ? (
+                  <EyeOff className="w-5 h-5" />
+                ) : (
+                  <Eye className="w-5 h-5" />
+                )}
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-[#1B365D]">
+                  {bulkStatusModal === 'deactivate_all'
+                    ? 'Деактивирај ги сите артикли?'
+                    : 'Активирај ги сите артикли?'}
+                </h3>
+                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                  {bulkStatusModal === 'deactivate_all' ? (
+                    <>
+                      Сите{' '}
+                      <strong className="tabular-nums">
+                        {formatCount(stats?.activeSkus ?? 0)}
+                      </strong>{' '}
+                      активни артикли веднаш ќе бидат скриени од онлајн продавницата.
+                      Ниту еден податок, цена или слика нема да се избрише — ќе можете
+                      да ги уредувате и да ги активирате еден по еден.
+                    </>
+                  ) : (
+                    <>
+                      Сите артикли од каталогот повторно ќе станат{' '}
+                      <strong>Активни</strong> и веднаш видливи за купувачите во онлајн
+                      продавницата (сметководствените услуги остануваат скриени).
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={bulkStatusBusy}
+                onClick={() => setBulkStatusModal(null)}
+                className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Откажи
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-bulk-status-btn"
+                disabled={bulkStatusBusy}
+                onClick={handleConfirmBulkStatus}
+                className={`px-4 py-2 rounded-lg disabled:opacity-50 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 ${
+                  bulkStatusModal === 'deactivate_all'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {bulkStatusBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>
+                  {bulkStatusModal === 'deactivate_all'
+                    ? 'Да, деактивирај ги сите'
+                    : 'Да, активирај ги сите'}
+                </span>
               </button>
             </div>
           </div>

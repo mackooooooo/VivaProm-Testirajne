@@ -4,7 +4,10 @@ import {
   recordAdminAuditLog,
   stripControlChars,
 } from '../_security';
-import { recordProductOverride } from '../_shared/catalogFallback';
+import {
+  purgeCatalogOverlayEdgeCache,
+  recordProductOverride,
+} from '../_shared/catalogFallback';
 import { generateAutoDescription } from '../_shared/description';
 import { buildSearchText, extractSearchTokens } from '../_shared/search';
 import {
@@ -354,6 +357,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     if (product) {
       await recordProductOverride(context.env.DB, product);
+      await purgeCatalogOverlayEdgeCache(context.request.url);
       await recordAdminAuditLog(
         context.env.DB,
         'product_create',

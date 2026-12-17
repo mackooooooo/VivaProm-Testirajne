@@ -172,3 +172,18 @@ export function putEdgeCachedResponse(
     // ignore cache errors in local dev
   }
 }
+
+export async function purgeCatalogOverlayEdgeCache(
+  requestUrl: string
+): Promise<void> {
+  try {
+    const cache = (caches as unknown as { default?: Cache }).default;
+    if (!cache) return;
+    const origin = new URL(requestUrl).origin;
+    await cache.delete(
+      new Request(`${origin}/api/catalog-overlay`, { method: 'GET' })
+    );
+  } catch {
+    // ignore cache errors in local dev
+  }
+}

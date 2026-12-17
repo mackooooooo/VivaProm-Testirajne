@@ -5,6 +5,7 @@ import {
   stripControlChars,
 } from '../../_security';
 import {
+  purgeCatalogOverlayEdgeCache,
   recordProductDeleted,
   recordProductOverride,
 } from '../../_shared/catalogFallback';
@@ -201,6 +202,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
         .bind(nextSearch, id)
         .run();
       await recordProductOverride(context.env.DB, product);
+      await purgeCatalogOverlayEdgeCache(context.request.url);
       await recordAdminAuditLog(
         context.env.DB,
         'product_update',
@@ -242,6 +244,7 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
       .bind(id)
       .run();
     await recordProductDeleted(context.env.DB, id);
+    await purgeCatalogOverlayEdgeCache(context.request.url);
     await recordAdminAuditLog(
       context.env.DB,
       'product_delete',

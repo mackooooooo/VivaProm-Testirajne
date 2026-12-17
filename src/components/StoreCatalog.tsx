@@ -428,9 +428,9 @@ export function StoreCatalog({
   );
 
   const hardwareArticlesCount = useMemo(() => {
-    const sum = hardwareCategories.reduce((acc, c) => acc + c.article_count, 0);
-    return sum > 0 ? sum : totalArticles;
-  }, [hardwareCategories, totalArticles]);
+    if (categories.length === 0) return totalArticles;
+    return hardwareCategories.reduce((acc, c) => acc + c.article_count, 0);
+  }, [categories.length, hardwareCategories, totalArticles]);
 
   const sidebarSourceCategories = useMemo(
     () =>

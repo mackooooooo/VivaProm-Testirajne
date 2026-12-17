@@ -73,9 +73,11 @@ export function HomePage({
   const ownNode = categories.find((c) => c.name === OWN_PRODUCTION_CATEGORY_NAME);
   const categoryByName = new Map(categories.map((c) => [c.name, c]));
   const hardwareArticlesCount =
-    categories
-      .filter((c) => c.name !== OWN_PRODUCTION_CATEGORY_NAME)
-      .reduce((sum, c) => sum + c.article_count, 0) || totalArticles;
+    categories.length > 0
+      ? categories
+          .filter((c) => c.name !== OWN_PRODUCTION_CATEGORY_NAME)
+          .reduce((sum, c) => sum + c.article_count, 0)
+      : totalArticles;
 
   const orderedOwnSubs = ownNode
     ? [...ownNode.children].sort((a, b) => {

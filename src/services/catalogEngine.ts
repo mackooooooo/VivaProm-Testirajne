@@ -136,6 +136,7 @@ interface ProductOverrideRow {
 
 interface CatalogOverlayResponse {
   ok: boolean;
+  defaultActive: boolean;
   overrides: ProductOverrideRow[];
   images: Record<string, string>;
 }
@@ -189,15 +190,16 @@ async function fetchOverlay(): Promise<CatalogOverlayResponse> {
     const res = await fetch(`/api/catalog-overlay${qs}`, {
       cache: overlayBypassNonce ? 'no-store' : 'default',
     });
-    if (!res.ok) return { ok: true, overrides: [], images: {} };
-    const data = (await res.json()) as CatalogOverlayResponse;
+    if (!res.ok) return { ok: true, defaultActive: true, overrides: [], images: {} };
+    const data = (await res.json()) as Partial<CatalogOverlayResponse>;
     return {
       ok: true,
+      defaultActive: data?.defaultActive !== false,
       overrides: Array.isArray(data?.overrides) ? data.overrides : [],
       images: data?.images && typeof data.images === 'object' ? data.images : {},
     };
   } catch {
-    return { ok: true, overrides: [], images: {} };
+    return { ok: true, defaultActive: true, overrides: [], images: {} };
   }
 }
 
@@ -363,6 +365,12 @@ async function getLoadedCatalog(): Promise<LoadedCatalog> {
               prodcenad: Number(ov.prodcenad) || 0,
               ...(ov.opis_mk ? { opis_mk: ov.opis_mk } : {}),
             });
+            continue;
+          }
+
+          // When bulk-deactivated (`defaultActive === false`), only products explicitly
+          // activated in `product_overrides` (aktiven = 1) remain visible on the storefront.
+          if (!overlay.defaultActive) {
             continue;
           }
 
@@ -648,22 +656,15 @@ export async function queryCatalogSuggestions(
   };
 }
 
-export async function queryCatalogCategories(): Promise<CategoriesResponse> {
-  // Kick off static categories.json (30 KB, instant) AND check if catalog has live admin overrides
-  if (!loadedCatalogPromise) {
-    try {
-      const res = await fetch('/data/categories.json', { cache: 'default' });
-      if (res.ok) {
-        const data = (await res.json()) as CategoriesResponse;
-        // Pre-warm catalog.json in background so subsequent clicks are instant
-        void getLoadedCatalog().catch(() => null);
-        return data;
-      }
-    } catch {
-      // fall through to computing from catalog
-    }
+export async function queryAllStaticCategories(): Promise<CategoriesResponse> {
+  const res = await fetch('/data/categories.json', { cache: 'default' });
+  if (!res.ok) {
+    return queryCatalogCategories();
   }
+  return (await res.json()) as CategoriesResponse;
+}
 
+export async function queryCatalogCategories(): Promise<CategoriesResponse> {
   const catalog = await getLoadedCatalog();
   const mainMap = new Map<
     string,
