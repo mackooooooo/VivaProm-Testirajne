@@ -357,6 +357,21 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     [selectedMainCatNode, podFilter]
   );
 
+  // Close delete confirm / quote photo modals on Escape
+  useEffect(() => {
+    if (!zoomedQuotePhoto && !deletingProduct) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (zoomedQuotePhoto) {
+        setZoomedQuotePhoto(null);
+      } else if (deletingProduct && !deletingBusy) {
+        setDeletingProduct(null);
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [zoomedQuotePhoto, deletingProduct, deletingBusy]);
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
@@ -2077,6 +2092,14 @@ function ProductFormModal({
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose();
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [saving, onClose]);
 
   const handleMainChange = (nextMain: string) => {
     setKategorija(nextMain);

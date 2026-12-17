@@ -165,6 +165,15 @@ export function AdminImageReview({
   );
   const [zoomedItem, setZoomedItem] = useState<ImageReviewItem | null>(null);
 
+  useEffect(() => {
+    if (!zoomedItem) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomedItem(null);
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [zoomedItem]);
+
   const flashToast = useCallback((msg: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ type, msg });
     window.setTimeout(() => {
@@ -769,6 +778,9 @@ export function AdminImageReview({
       {/* Zoom / Quick-Replace Lightbox Modal */}
       {zoomedItem && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Зголемена слика за ${zoomedItem.parent_naziv || zoomedItem.naziv_mk}`}
           className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setZoomedItem(null)}
         >

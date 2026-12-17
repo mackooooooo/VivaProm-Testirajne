@@ -25,6 +25,7 @@ interface ProductDetailModalProps {
   initialSifra?: string;
   onClose: () => void;
   onQuickOrder: (product: Product, quantity: number) => void;
+  onRequestProductQuote?: (product: Product, quantity: number) => void;
 }
 
 const DEFAULT_DOC_TITLE =
@@ -49,6 +50,7 @@ export function ProductDetailModal({
   initialSifra,
   onClose,
   onQuickOrder,
+  onRequestProductQuote,
 }: ProductDetailModalProps) {
   const { addItem } = useCart();
   const [hydratedGroup, setHydratedGroup] = useState<GroupedProduct | null>(null);
@@ -159,7 +161,7 @@ export function ProductDetailModal({
       setQuantity(1);
       return;
     }
-    setQuantity(Math.max(1, Math.min(99999, parsed)));
+    setQuantity(Math.max(1, Math.min(9999, parsed)));
   };
 
   return (
@@ -392,14 +394,14 @@ export function ProductDetailModal({
                   id="pdp-qty-input"
                   type="number"
                   min={1}
-                  max={99999}
+                  max={9999}
                   value={quantity}
                   onChange={(e) => handleQtyInput(e.target.value)}
                   className="w-20 h-11 bg-transparent text-center text-base font-bold text-white tabular-nums outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => setQuantity((q) => Math.min(99999, q + 1))}
+                  onClick={() => setQuantity((q) => Math.min(9999, q + 1))}
                   aria-label="Зголеми количина"
                   className="w-10 h-11 flex items-center justify-center text-[#C8C2BC] hover:text-[#F26522] cursor-pointer"
                 >
@@ -428,30 +430,50 @@ export function ProductDetailModal({
           </div>
 
           {/* Action Buttons */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                addItem(activeProduct, safeQty);
-                onClose();
-              }}
-              className="w-full py-3.5 px-5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-display text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <ShoppingCart className="w-4 h-4 stroke-[2.4]" aria-hidden="true" />
-              <span>Додај во кошничка</span>
-            </button>
+          {activeVariant.prodcenad > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  addItem(activeProduct, safeQty);
+                  onClose();
+                }}
+                className="w-full py-3.5 px-5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-display text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <ShoppingCart className="w-4 h-4 stroke-[2.4]" aria-hidden="true" />
+                <span>Додај во кошничка</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onQuickOrder(activeProduct, safeQty);
-              }}
-              className="w-full py-3.5 px-5 rounded-md bg-[#1B1815] hover:bg-[#24201C] border border-[#2F2B27] hover:border-[#F26522] text-white font-display text-sm font-semibold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <span>Брза нарачка веднаш</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onQuickOrder(activeProduct, safeQty);
+                }}
+                className="w-full py-3.5 px-5 rounded-md bg-[#1B1815] hover:bg-[#24201C] border border-[#2F2B27] hover:border-[#F26522] text-white font-display text-sm font-semibold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <span>Брза нарачка веднаш</span>
+              </button>
+            </div>
+          ) : (
+            <div className="pt-1 space-y-2">
+              <p className="text-xs text-[#9B958F]">
+                Овој артикл е со цена по договор. Испратете ни барање и ќе ви одговориме со точна цена истиот ден.
+              </p>
+              <button
+                type="button"
+                data-testid="pdp-request-quote-btn"
+                onClick={() => {
+                  onClose();
+                  onRequestProductQuote?.(activeProduct, safeQty);
+                }}
+                className="w-full py-3.5 px-5 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-display text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <FileText className="w-4 h-4 stroke-[2.4]" aria-hidden="true" />
+                <span>Побарај понуда за овој артикл</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

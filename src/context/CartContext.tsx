@@ -104,14 +104,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       quantity = 1,
       options?: { silent?: boolean; openCart?: boolean }
     ) => {
-      const safeQty = Math.max(1, Math.min(99999, Math.floor(quantity)));
+      const safeQty = Math.max(1, Math.min(9999, Math.floor(quantity)));
       setItems((prev) => {
         const existingIndex = prev.findIndex((i) => i.product.id === product.id);
         if (existingIndex >= 0) {
           const next = [...prev];
           next[existingIndex] = {
             product,
-            quantity: Math.min(99999, next[existingIndex].quantity + safeQty),
+            quantity: Math.min(9999, next[existingIndex].quantity + safeQty),
           };
           return next;
         }
@@ -143,7 +143,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setItems((prev) => prev.filter((i) => i.product.id !== productId));
       return;
     }
-    const clamped = Math.min(99999, safeQty);
+    const clamped = Math.min(9999, safeQty);
     setItems((prev) =>
       prev.map((item) =>
         item.product.id === productId ? { ...item, quantity: clamped } : item
@@ -156,7 +156,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setItems((prev) =>
         prev.map((item) =>
           item.product.id === productId
-            ? { ...item, quantity: Math.min(99999, item.quantity + 1) }
+            ? { ...item, quantity: Math.min(9999, item.quantity + 1) }
             : item
         )
       );

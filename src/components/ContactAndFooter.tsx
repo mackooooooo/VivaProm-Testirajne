@@ -33,17 +33,13 @@ import { SectionEyebrow, SquareDot } from './SectionUI';
 
 interface ContactAndFooterProps {
   quoteNameInputRef: React.RefObject<HTMLInputElement | null>;
+  prefillMaterialsRequest?: { text: string; nonce: number } | null;
+  onNavigateHome?: () => void;
+  onNavigateStore?: () => void;
+  onNavigateOwnProduction?: () => void;
+  onNavigateCategories?: () => void;
   onNavigateAdmin?: () => void;
 }
-
-const FOOTER_LINKS = [
-  { href: '#proizvodstvo', label: 'Производство' },
-  { href: '#promocii', label: 'Промоции' },
-  { href: '#katalog', label: 'Каталог' },
-  { href: '#uslugi', label: 'Услуги' },
-  { href: '#za-nas', label: 'За нас' },
-  { href: '#kontakt', label: 'Контакт' },
-];
 
 interface QuoteSubmissionState extends OrderDispatchResult {
   hasPhoto: boolean;
@@ -61,6 +57,11 @@ function formatFileSizeKb(bytes: number): string {
 
 export function ContactAndFooter({
   quoteNameInputRef,
+  prefillMaterialsRequest,
+  onNavigateHome,
+  onNavigateStore,
+  onNavigateOwnProduction,
+  onNavigateCategories,
   onNavigateAdmin,
 }: ContactAndFooterProps) {
   const [fullName, setFullName] = useState('');
@@ -93,6 +94,14 @@ export function ContactAndFooter({
       }
     };
   }, [photoPreviewUrl]);
+
+  useEffect(() => {
+    if (!prefillMaterialsRequest?.text) return;
+    setQuoteResult(null);
+    setSubmitError(null);
+    setMaterialsList(prefillMaterialsRequest.text);
+    setErrors((prev) => ({ ...prev, materialsList: undefined }));
+  }, [prefillMaterialsRequest]);
 
   const clearSelectedPhoto = () => {
     if (photoPreviewUrl) {
@@ -355,10 +364,7 @@ export function ContactAndFooter({
             </a>
 
             {/* Hours */}
-            <a
-              href="#kontakt"
-              className="group rounded-xl bg-[#141210] border border-[#262320] hover:border-[#F26522] transition-colors p-5 flex flex-col justify-between"
-            >
+            <div className="rounded-xl bg-[#141210] border border-[#262320] p-5 flex flex-col justify-between">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#9B958F]">
                   РАБОТНО ВРЕМЕ
@@ -379,7 +385,7 @@ export function ContactAndFooter({
                   <span>Затворено</span>
                 </div>
               </div>
-            </a>
+            </div>
 
             {/* Email */}
             <a
@@ -858,15 +864,66 @@ export function ContactAndFooter({
               aria-label="Навигација во подножје"
               className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs sm:text-sm text-[#9B958F]"
             >
-              {FOOTER_LINKS.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  className="hover:text-white transition-colors whitespace-nowrap"
-                >
-                  {link.label}
-                </a>
-              ))}
+              <a
+                href="/"
+                onClick={(e) => {
+                  if (onNavigateHome) {
+                    e.preventDefault();
+                    onNavigateHome();
+                  }
+                }}
+                className="hover:text-white transition-colors whitespace-nowrap"
+              >
+                Почетна
+              </a>
+              <a
+                href="/prodavnica"
+                onClick={(e) => {
+                  if (onNavigateStore) {
+                    e.preventDefault();
+                    onNavigateStore();
+                  }
+                }}
+                className="hover:text-white transition-colors whitespace-nowrap"
+              >
+                Продавница
+              </a>
+              <a
+                href="/nashi-proizvodi"
+                onClick={(e) => {
+                  if (onNavigateOwnProduction) {
+                    e.preventDefault();
+                    onNavigateOwnProduction();
+                  }
+                }}
+                className="hover:text-white transition-colors whitespace-nowrap"
+              >
+                Наши производи
+              </a>
+              <a
+                href="/#kategorii"
+                onClick={(e) => {
+                  if (onNavigateCategories) {
+                    e.preventDefault();
+                    onNavigateCategories();
+                  }
+                }}
+                className="hover:text-white transition-colors whitespace-nowrap"
+              >
+                Категории
+              </a>
+              <a
+                href="#kontakt"
+                onClick={(e) => {
+                  e.preventDefault();
+                  document
+                    .getElementById('kontakt')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="hover:text-white transition-colors whitespace-nowrap"
+              >
+                Контакт
+              </a>
             </nav>
 
             {/* Phone Numbers */}

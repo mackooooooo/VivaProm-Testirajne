@@ -65,6 +65,7 @@ interface StoreCatalogProps {
   onRetry: () => void;
   onOpenProductDetail: (group: GroupedProduct, selectedSifra?: string) => void;
   onQuickOrder: (product: Product) => void;
+  onRequestProductQuote?: (product: Product) => void;
 }
 
 const MAIN_CATEGORY_SUBTITLES: Record<string, string> = {
@@ -91,12 +92,14 @@ interface GroupedProductCardProps {
   group: GroupedProduct;
   onOpenDetail: (group: GroupedProduct, selectedSifra?: string) => void;
   onQuickOrder: (product: Product) => void;
+  onRequestProductQuote?: (product: Product) => void;
 }
 
 function GroupedProductCard({
   group,
   onOpenDetail,
   onQuickOrder,
+  onRequestProductQuote,
 }: GroupedProductCardProps) {
   const { addItem, incrementItem, decrementItem, getItemQuantity } = useCart();
 
@@ -262,46 +265,59 @@ function GroupedProductCard({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onQuickOrder(activeProduct)}
-              aria-label={`Нарачај ${activeVariant.naziv_mk}`}
-              className="px-3 h-9 rounded-md bg-[#1B1815] hover:bg-[#24201C] border border-[#2F2B27] hover:border-[#F26522] text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Нарачај
-            </button>
+            {activeVariant.prodcenad > 0 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onQuickOrder(activeProduct)}
+                  aria-label={`Нарачај ${activeVariant.naziv_mk}`}
+                  className="px-3 h-9 rounded-md bg-[#1B1815] hover:bg-[#24201C] border border-[#2F2B27] hover:border-[#F26522] text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Нарачај
+                </button>
 
-            {qtyInCart > 0 ? (
-              <div className="inline-flex items-center h-9 rounded-md bg-[#1B1815] border border-[#F26522]">
-                <button
-                  type="button"
-                  onClick={() => decrementItem(activeVariant.id)}
-                  aria-label={`Намали количина за ${activeVariant.naziv_mk}`}
-                  className="w-7 h-full flex items-center justify-center text-[#F5F3F0] hover:text-[#F26522] cursor-pointer"
-                >
-                  <Minus className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-                <span className="min-w-[24px] px-1 text-center text-xs font-bold text-[#F26522] tabular-nums">
-                  {qtyInCart}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => incrementItem(activeVariant.id)}
-                  aria-label={`Зголеми количина за ${activeVariant.naziv_mk}`}
-                  className="w-7 h-full flex items-center justify-center text-[#F5F3F0] hover:text-[#F26522] cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
+                {qtyInCart > 0 ? (
+                  <div className="inline-flex items-center h-9 rounded-md bg-[#1B1815] border border-[#F26522]">
+                    <button
+                      type="button"
+                      onClick={() => decrementItem(activeVariant.id)}
+                      aria-label={`Намали количина за ${activeVariant.naziv_mk}`}
+                      className="w-7 h-full flex items-center justify-center text-[#F5F3F0] hover:text-[#F26522] cursor-pointer"
+                    >
+                      <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    <span className="min-w-[24px] px-1 text-center text-xs font-bold text-[#F26522] tabular-nums">
+                      {qtyInCart}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => incrementItem(activeVariant.id)}
+                      aria-label={`Зголеми количина за ${activeVariant.naziv_mk}`}
+                      className="w-7 h-full flex items-center justify-center text-[#F5F3F0] hover:text-[#F26522] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid={`add-to-cart-${activeVariant.sifra}`}
+                    onClick={() => addItem(activeProduct, 1)}
+                    aria-label={`Додај ${activeVariant.naziv_mk} во кошничка`}
+                    className="w-9 h-9 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                  </button>
+                )}
+              </>
             ) : (
               <button
                 type="button"
-                data-testid={`add-to-cart-${activeVariant.sifra}`}
-                onClick={() => addItem(activeProduct, 1)}
-                aria-label={`Додај ${activeVariant.naziv_mk} во кошничка`}
-                className="w-9 h-9 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                data-testid={`request-quote-${activeVariant.sifra}`}
+                onClick={() => onRequestProductQuote?.(activeProduct)}
+                className="px-3.5 h-9 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] text-xs font-bold uppercase tracking-wide transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                Побарај понуда
               </button>
             )}
           </div>
@@ -339,6 +355,7 @@ export function StoreCatalog({
   onRetry,
   onOpenProductDetail,
   onQuickOrder,
+  onRequestProductQuote,
 }: StoreCatalogProps) {
   const [subPanelExpanded, setSubPanelExpanded] = useState<boolean>(true);
   const [subSearch, setSubSearch] = useState<string>('');
@@ -409,6 +426,11 @@ export function StoreCatalog({
     () => categories.filter((c) => c.name !== OWN_PRODUCTION_CATEGORY_NAME),
     [categories]
   );
+
+  const hardwareArticlesCount = useMemo(() => {
+    const sum = hardwareCategories.reduce((acc, c) => acc + c.article_count, 0);
+    return sum > 0 ? sum : totalArticles;
+  }, [hardwareCategories, totalArticles]);
 
   const sidebarSourceCategories = useMemo(
     () =>
@@ -501,7 +523,7 @@ export function StoreCatalog({
                   ? `Резултати од пребарување за „${searchQuery.trim()}“ низ целиот асортиман.`
                   : activeMainNode
                     ? `${MAIN_CATEGORY_SUBTITLES[activeMainNode.name] || `Прегледувате „${activeScopeLabel}“.`}`
-                    : `Целосен асортиман од ${formatCount(totalArticles)} артикли (${formatCount(totalSkus)} димензии и варијанти) во 10 главни категории.`}
+                    : `Целосен асортиман од ${formatCount(hardwareArticlesCount)} артикли (${formatCount(totalSkus)} димензии и варијанти) во 10 главни категории.`}
             </p>
           </div>
 
@@ -562,7 +584,7 @@ export function StoreCatalog({
                   : 'bg-[#18181C] border-[#28272D] text-[#E5E2DD] hover:border-[#FF6B00]'
               }`}
             >
-              <span>Сите ({formatCount(totalArticles)})</span>
+              <span>Сите ({formatCount(hardwareArticlesCount)})</span>
             </button>
 
             {hardwareCategories.map((cat) => {
@@ -589,7 +611,7 @@ export function StoreCatalog({
                   <span
                     className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md tabular-nums ${
                       isSelected
-                        ? 'bg-[#0B0B0D]/20 text-[#0B0B0D]'
+                        ? 'bg-[#0B0B0D]/85 text-white'
                         : 'bg-[#25242A] text-[#C8C5C0]'
                     }`}
                   >
@@ -1041,7 +1063,7 @@ export function StoreCatalog({
                 <span className="text-[11px] font-semibold text-[#9B9894] tabular-nums">
                   {isOwnProductionPage
                     ? `${formatCount(activeMainNode?.article_count ?? 34)} арт.`
-                    : `${formatCount(totalArticles)} арт.`}
+                    : `${formatCount(hardwareArticlesCount)} арт.`}
                 </span>
               </div>
 
@@ -1098,9 +1120,9 @@ export function StoreCatalog({
                 return (
                   <div
                     key={main.name}
-                    className="rounded-lg bg-[#121214] border border-[#242329]"
+                    className="rounded-lg bg-[#121214] border border-[#242329] overflow-hidden"
                   >
-                    <div className="flex items-center">
+                    <div className="flex items-center min-w-0">
                       <button
                         type="button"
                         onClick={() => {
@@ -1111,7 +1133,7 @@ export function StoreCatalog({
                             pod_podkategorija: '',
                           });
                         }}
-                        className={`flex-1 flex items-center justify-between gap-2 px-3 py-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
+                        className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
                           isMainActive && !selection.podkategorija
                             ? 'text-[#FF6B00]'
                             : isOwn
@@ -1130,7 +1152,7 @@ export function StoreCatalog({
                           setExpandedMain((prev) => (prev === main.name ? '' : main.name))
                         }
                         aria-label={`Прошири ${main.name}`}
-                        className="px-2 py-2.5 text-[#8E8B87] hover:text-white cursor-pointer"
+                        className="px-2 py-2.5 text-[#8E8B87] hover:text-white cursor-pointer shrink-0"
                       >
                         <ChevronDown
                           className={`w-3.5 h-3.5 transition-transform ${
@@ -1165,7 +1187,7 @@ export function StoreCatalog({
                                       pod_podkategorija: '',
                                     });
                                   }}
-                                  className={`flex-1 flex items-baseline justify-between gap-1.5 px-2 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                                  className={`flex-1 min-w-0 flex items-baseline justify-between gap-1.5 px-2 py-1.5 text-left text-xs transition-colors cursor-pointer ${
                                     isSubActive && !selection.pod_podkategorija
                                       ? 'text-[#FF6B00] font-bold'
                                       : isSubActive
@@ -1309,6 +1331,7 @@ export function StoreCatalog({
                       group={group}
                       onOpenDetail={onOpenProductDetail}
                       onQuickOrder={onQuickOrder}
+                      onRequestProductQuote={onRequestProductQuote}
                     />
                   ))}
                 </div>

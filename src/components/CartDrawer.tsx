@@ -39,7 +39,15 @@ interface SubmittedReceipt {
   emailSent: boolean;
 }
 
-export function CartDrawer() {
+interface CartDrawerProps {
+  onNavigateStore?: () => void;
+  onRequestQuoteWithText?: (text: string) => void;
+}
+
+export function CartDrawer({
+  onNavigateStore,
+  onRequestQuoteWithText,
+}: CartDrawerProps = {}) {
   const {
     items,
     summary,
@@ -343,13 +351,17 @@ export function CartDrawer() {
                 Додајте артикли од каталогот за брза онлајн нарачка со инстантна потврда
                 на вашата е-пошта.
               </p>
-              <a
-                href="#katalog"
-                onClick={closeDrawer}
-                className="mt-6 inline-flex items-center justify-center px-6 py-3 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-display text-sm font-bold uppercase tracking-wider"
+              <button
+                type="button"
+                data-testid="empty-cart-browse-btn"
+                onClick={() => {
+                  closeDrawer();
+                  onNavigateStore?.();
+                }}
+                className="mt-6 inline-flex items-center justify-center px-6 py-3 rounded-md bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-display text-sm font-bold uppercase tracking-wider cursor-pointer"
               >
                 Разгледај каталог
-              </a>
+              </button>
             </div>
           ) : (
             /* Active Cart Items + Checkout Form */
@@ -455,7 +467,9 @@ export function CartDrawer() {
 
                         <div className="text-right tabular-nums">
                           <div className="font-display text-lg font-bold text-[#F26522]">
-                            {formatMkdAmount(lineTotal)}
+                            {product.prodcenad > 0
+                              ? formatMkdAmount(lineTotal)
+                              : 'По договор'}
                           </div>
                         </div>
                       </div>
@@ -463,6 +477,37 @@ export function CartDrawer() {
                   );
                 })}
               </div>
+
+              {/* Notice if any legacy zero-price ("По договор") item is in cart */}
+              {items.some((i) => !i.product.prodcenad || i.product.prodcenad <= 0) && (
+                <div className="p-3.5 rounded-lg bg-[#2A1D12] border border-[#F26522]/50 space-y-2 text-xs text-[#F5D3B3]">
+                  <p>
+                    Во кошничката има артикл со цена „По договор“. За онлајн нарачка отстранете го или испратете барање за понуда.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const quoteItems = items.filter(
+                          (i) => !i.product.prodcenad || i.product.prodcenad <= 0
+                        );
+                        const lines = quoteItems.map(
+                          (i) =>
+                            `Шифра: ${i.product.sifra} — ${i.product.naziv_mk} × ${i.quantity} ком.`
+                        );
+                        quoteItems.forEach((i) => removeItem(i.product.id));
+                        closeDrawer();
+                        onRequestQuoteWithText?.(
+                          `Барање за цена и понуда:\n${lines.join('\n')}`
+                        );
+                      }}
+                      className="px-3 py-1.5 rounded bg-[#F26522] hover:bg-[#FF7A38] text-[#0A0908] font-bold cursor-pointer"
+                    >
+                      Побарај понуда за овие артикли
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Totals Summary Box */}
               <div className="p-4 rounded-lg bg-[#1B1815] border border-[#F26522]/40 flex items-center justify-between gap-4">

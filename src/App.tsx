@@ -248,6 +248,10 @@ function VivaPromStorefront({
     product: Product;
     quantity: number;
   } | null>(null);
+  const [prefillQuote, setPrefillQuote] = useState<{
+    text: string;
+    nonce: number;
+  } | null>(null);
 
   const quoteNameInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -512,6 +516,41 @@ function VivaPromStorefront({
     }, 450);
   }, []);
 
+  const handleRequestQuoteWithText = useCallback(
+    (text: string) => {
+      setPrefillQuote({ text, nonce: Date.now() });
+      handleRequestQuote();
+    },
+    [handleRequestQuote]
+  );
+
+  const handleRequestProductQuote = useCallback(
+    (product: Product, quantity = 1) => {
+      const qtyPart = quantity > 1 ? ` × ${quantity} ком.` : '';
+      const variantPart = product.varijanta_vrednost
+        ? ` (${product.varijanta_vrednost})`
+        : '';
+      handleRequestQuoteWithText(
+        `Барање за цена и понуда:\nШифра: ${product.sifra} — ${product.naziv_mk}${variantPart}${qtyPart}`
+      );
+    },
+    [handleRequestQuoteWithText]
+  );
+
+  const handleNavigateCategories = useCallback(() => {
+    const scrollToCats = () => {
+      document
+        .getElementById('kategorii')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    if (activeRoute.view !== 'home') {
+      onNavigate('/');
+      window.setTimeout(scrollToCats, 120);
+    } else {
+      scrollToCats();
+    }
+  }, [activeRoute.view, onNavigate]);
+
   return (
     <div className="min-h-screen bg-[#121214] text-[#F5F3F0] flex flex-col">
       <Navbar
@@ -564,6 +603,7 @@ function VivaPromStorefront({
             onRetry={() => setRetryCount((c) => c + 1)}
             onOpenProductDetail={handleOpenProductDetail}
             onQuickOrder={(product) => setQuickOrderState({ product, quantity: 1 })}
+            onRequestProductQuote={(product) => handleRequestProductQuote(product, 1)}
           />
         ) : (
           <HomePage
@@ -581,6 +621,11 @@ function VivaPromStorefront({
 
         <ContactAndFooter
           quoteNameInputRef={quoteNameInputRef}
+          prefillMaterialsRequest={prefillQuote}
+          onNavigateHome={handleNavigateHome}
+          onNavigateStore={handleNavigateStore}
+          onNavigateOwnProduction={() => handleNavigateOwnProduction()}
+          onNavigateCategories={handleNavigateCategories}
           onNavigateAdmin={onNavigateAdmin}
         />
       </main>
@@ -592,6 +637,7 @@ function VivaPromStorefront({
         onQuickOrder={(product, quantity) =>
           setQuickOrderState({ product, quantity })
         }
+        onRequestProductQuote={handleRequestProductQuote}
       />
 
       <QuickOrderModal
@@ -600,7 +646,10 @@ function VivaPromStorefront({
         onClose={() => setQuickOrderState(null)}
       />
 
-      <CartDrawer />
+      <CartDrawer
+        onNavigateStore={handleNavigateStore}
+        onRequestQuoteWithText={handleRequestQuoteWithText}
+      />
 
       <ToastContainer />
     </div>

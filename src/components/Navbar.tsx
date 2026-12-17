@@ -7,6 +7,7 @@ import {
   Layers,
   Menu,
   Phone,
+  Search,
   ShoppingCart,
   Star,
   Store,
@@ -23,7 +24,7 @@ import type {
   MainCategoryNode,
   SearchSuggestionItem,
 } from '../types/store';
-import { formatCount } from '../utils/storeLogic';
+import { formatCount, matchesCategorySearch } from '../utils/storeLogic';
 import { GlobalSearchBar } from './GlobalSearchBar';
 
 interface NavbarProps {
@@ -43,7 +44,7 @@ interface NavbarProps {
 
 export function Navbar({
   categories,
-  totalArticles,
+  totalArticles: _totalArticles,
   currentPath,
   currentSearchQuery,
   selection,
@@ -60,6 +61,7 @@ export function Navbar({
   const [hoveredCatName, setHoveredCatName] = useState<string>(
     HARDWARE_CATEGORIES_META[0].name
   );
+  const [megaFilter, setMegaFilter] = useState('');
   const [mobileOpen, setMobileOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
 
@@ -80,6 +82,28 @@ export function Navbar({
       null,
     [categoryMap, hoveredCatName]
   );
+
+  const filteredMegaChildren = useMemo(() => {
+    const list = activeHoveredNode?.children ?? [];
+    const term = megaFilter.trim();
+    if (!term) return list;
+    return list
+      .map((sub) => {
+        if (matchesCategorySearch(sub.name, term)) return sub;
+        const matchedKids = sub.children.filter((ss) =>
+          matchesCategorySearch(ss.name, term)
+        );
+        if (matchedKids.length > 0) return { ...sub, children: matchedKids };
+        return null;
+      })
+      .filter((s): s is NonNullable<typeof s> => s !== null);
+  }, [activeHoveredNode, megaFilter]);
+
+  useEffect(() => {
+    if (!megaOpen) {
+      setMegaFilter('');
+    }
+  }, [megaOpen]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -145,7 +169,7 @@ export function Navbar({
         </button>
 
         {/* Center: Omnipresent Global Search Bar (Desktop) */}
-        <div className="hidden lg:block flex-1 max-w-xl">
+        <div className="hidden lg:block flex-1 min-w-[280px] xl:min-w-[360px] max-w-2xl">
           <GlobalSearchBar
             variant="header"
             testId="header-global-search"
@@ -248,10 +272,10 @@ export function Navbar({
             </span>
           </button>
 
-          {/* Phone CTA (Wide Desktop) */}
+          {/* Phone CTA (Extra-Wide Desktop) */}
           <a
             href={BUSINESS_CONFIG.primaryPhoneHref}
-            className="hidden xl:flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#19191D] border border-[#2C2B31] hover:border-[#FF6B00] text-xs font-semibold text-[#D5D2CD] hover:text-white transition-colors whitespace-nowrap shrink-0 tabular-nums"
+            className="hidden 2xl:flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#19191D] border border-[#2C2B31] hover:border-[#FF6B00] text-xs font-semibold text-[#D5D2CD] hover:text-white transition-colors whitespace-nowrap shrink-0 tabular-nums"
           >
             <Phone className="w-3.5 h-3.5 text-[#FF6B00]" aria-hidden="true" />
             <span>{BUSINESS_CONFIG.primaryPhone}</span>
@@ -323,7 +347,12 @@ export function Navbar({
                     <button
                       key={meta.slug}
                       type="button"
-                      onMouseEnter={() => setHoveredCatName(meta.name)}
+                      onMouseEnter={() => {
+                        if (hoveredCatName !== meta.name) {
+                          setHoveredCatName(meta.name);
+                          setMegaFilter('');
+                        }
+                      }}
                       onClick={() =>
                         handlePickCategory({
                           kategorija: meta.name,
@@ -362,7 +391,7 @@ export function Navbar({
               <div className="col-span-8 rounded-xl bg-[#121214] border border-[#26252B] p-4 overflow-y-auto max-h-[58vh]">
                 {activeHoveredNode ? (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#242329]">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#242329]">
                       <div>
                         <h3 className="font-display text-xl font-bold uppercase text-white">
                           {activeHoveredNode.name}
@@ -372,24 +401,56 @@ export function Navbar({
                           {activeHoveredNode.children.length} поткатегории
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handlePickCategory({
-                            kategorija: activeHoveredNode.name,
-                            podkategorija: '',
-                            pod_podkategorija: '',
-                          })
-                        }
-                        className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg bg-[#FF6B00] hover:bg-[#FF8126] text-[#0B0B0D] text-xs font-bold uppercase cursor-pointer"
-                      >
-                        <span>Сите ({formatCount(activeHoveredNode.article_count)})</span>
-                        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <div className="relative w-52">
+                          <Search
+                            className="w-3.5 h-3.5 text-[#8E8B87] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            type="search"
+                            data-testid="mega-menu-filter-input"
+                            value={megaFilter}
+                            onChange={(e) => setMegaFilter(e.target.value)}
+                            placeholder="Филтрирај поткатегории..."
+                            aria-label="Филтрирај поткатегории во менито"
+                            className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-[#18181C] border border-[#2C2B31] focus:border-[#FF6B00] text-xs text-white placeholder:text-[#7A7773] outline-none"
+                          />
+                          {megaFilter && (
+                            <button
+                              type="button"
+                              onClick={() => setMegaFilter('')}
+                              aria-label="Исчисти филтер во менито"
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#9B9894] hover:text-white cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handlePickCategory({
+                              kategorija: activeHoveredNode.name,
+                              podkategorija: '',
+                              pod_podkategorija: '',
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg bg-[#FF6B00] hover:bg-[#FF8126] text-[#0B0B0D] text-xs font-bold uppercase cursor-pointer whitespace-nowrap"
+                        >
+                          <span>Сите ({formatCount(activeHoveredNode.article_count)})</span>
+                          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
 
+                    {filteredMegaChildren.length === 0 ? (
+                      <p className="text-xs text-[#9B9894] py-4 text-center">
+                        Нема поткатегории што одговараат на „{megaFilter.trim()}“.
+                      </p>
+                    ) : (
                     <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
-                      {activeHoveredNode.children.map((sub) => (
+                      {filteredMegaChildren.map((sub) => (
                         <div
                           key={sub.name}
                           className="rounded-lg bg-[#18181C] border border-[#26252B] p-3"
@@ -455,6 +516,7 @@ export function Navbar({
                         </div>
                       ))}
                     </div>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -479,12 +541,12 @@ export function Navbar({
           }}
         />
 
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
             type="button"
             data-testid="mobile-header-categories-btn"
             onClick={onOpenMobileCategories}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1C1B20] border border-[#FF6B00]/55 text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#1C1B20] border border-[#FF6B00]/55 text-[11.5px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Layers className="w-3.5 h-3.5 text-[#FF6B00]" aria-hidden="true" />
             <span>Категории</span>
@@ -493,7 +555,7 @@ export function Navbar({
           <button
             type="button"
             onClick={() => onNavigateOwnProduction()}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
               isOwnActive
                 ? 'bg-[#FF6B00] text-[#0B0B0D]'
                 : 'bg-[#FF6B00]/15 border border-[#FF6B00]/55 text-[#FF8C42]'
@@ -509,14 +571,17 @@ export function Navbar({
           <button
             type="button"
             onClick={onNavigateStore}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
               isStoreActive && !isOwnActive
                 ? 'bg-[#FF6B00] text-[#0B0B0D]'
                 : 'bg-[#19191D] border border-[#2C2B31] text-[#D5D2CD]'
             }`}
           >
-            <Store className="w-3 h-3 text-[#FF6B00]" aria-hidden="true" />
-            <span>Продавница ({formatCount(totalArticles)})</span>
+            <Store
+              className={`w-3 h-3 ${isStoreActive && !isOwnActive ? 'text-[#0B0B0D]' : 'text-[#FF6B00]'}`}
+              aria-hidden="true"
+            />
+            <span>Продавница</span>
           </button>
         </div>
       </div>

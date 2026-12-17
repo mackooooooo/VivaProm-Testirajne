@@ -1,3 +1,5 @@
+import heroWarehouseImg from '../assets/images/hero_warehouse_yard_1796698680950.jpg';
+
 export const BUSINESS_CONFIG = {
   brandName: 'ВИВА ПРОМ',
   legalName: 'ВИВА ПРОМ ДООЕЛ с. Јосифово, Валандово',
@@ -13,7 +15,7 @@ export const BUSINESS_CONFIG = {
   cityCountry: 'Јосифово, Македонија',
   mapsQuery: 'Viva Prom, Josifovo, North Macedonia',
   mapsEmbedUrl:
-    'https://maps.google.com/maps?q=Viva+Prom+Josifovo+North+Macedonia&t=&z=16&ie=UTF8&iwloc=&output=embed',
+    'https://maps.google.com/maps?q=41.3339,22.4738&t=&z=15&ie=UTF8&iwloc=&output=embed',
   mapsExternalUrl:
     'https://www.google.com/maps/search/?api=1&query=Viva+Prom+Josifovo+North+Macedonia',
 
@@ -44,7 +46,7 @@ export const BUSINESS_CONFIG = {
 } as const;
 
 export const MEDIA_ASSETS = {
-  heroWarehouse: '/src/assets/images/hero_warehouse_yard_1796698680950.jpg',
+  heroWarehouse: heroWarehouseImg,
   catNashiProizvodi: '/categories/nashi-proizvodi.jpg',
   catZelezarija: '/categories/alati.jpg',
   catDomIGradina: '/categories/gradina.jpg',

@@ -200,7 +200,11 @@ export function GlobalSearchBar({
           data-testid={`${variant}-search-dropdown`}
           role="listbox"
           aria-label="Предлози за пребарување"
-          className="absolute inset-x-0 top-full mt-2 rounded-xl bg-[#161518] border border-[#2E2D32] shadow-2xl shadow-black/90 overflow-hidden z-50"
+          className={`absolute top-full mt-2 rounded-xl bg-[#161518] border border-[#2E2D32] shadow-2xl shadow-black/90 overflow-hidden z-50 ${
+            isHero
+              ? 'inset-x-0'
+              : 'left-0 right-0 sm:min-w-[460px] lg:min-w-[520px]'
+          }`}
         >
           {loading ? (
             <div className="px-4 py-6 flex items-center justify-center gap-2 text-xs sm:text-sm text-[#A5A19C]">
@@ -243,7 +247,7 @@ export function GlobalSearchBar({
                           isActive ? 'bg-[#222026]' : 'hover:bg-[#1C1B1F]'
                         }`}
                       >
-                        <div className="w-11 h-11 rounded-lg overflow-hidden border border-[#2C2A2E] bg-white shrink-0">
+                        <div className="w-11 h-11 rounded-lg overflow-hidden border border-[#2C2A2E] bg-[#12100E] shrink-0">
                           <ProductImage
                             slikaKod={item.default_slika_kod}
                             customImageAt={item.custom_image_at}

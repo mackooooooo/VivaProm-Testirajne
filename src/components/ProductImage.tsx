@@ -53,17 +53,20 @@ export function ProductImage({
       );
     }
 
-    // 3. Static CDN images (own SKU, then parent primary SKU fallback)
-    if (slikaKod) {
-      add(getProductImageUrl(slikaKod, cacheBust));
-    }
-
-    if (fallbackSlikaKod && fallbackSlikaKod !== slikaKod) {
-      add(getProductImageUrl(fallbackSlikaKod, cacheBust));
+    // 3. Static CDN images (skip guaranteed-404 CDN lookup for own-production concrete items
+    //    unless an admin has uploaded a custom photo; for multi-variant hardware items, try the
+    //    parent primary SKU first since every hardware parent has a verified CDN image)
+    if (kategorija !== 'Наши производи') {
+      if (fallbackSlikaKod && fallbackSlikaKod !== slikaKod) {
+        add(getProductImageUrl(fallbackSlikaKod, cacheBust));
+      }
+      if (slikaKod) {
+        add(getProductImageUrl(slikaKod, cacheBust));
+      }
     }
 
     return urls;
-  }, [slikaKod, fallbackSlikaKod, customImageAt, fallbackCustomImageAt, cacheBust]);
+  }, [slikaKod, fallbackSlikaKod, customImageAt, fallbackCustomImageAt, cacheBust, kategorija]);
 
   const [attemptIdx, setAttemptIdx] = useState(0);
 
@@ -129,7 +132,7 @@ export function ProductImage({
     <img
       src={activeSrc}
       alt={alt}
-      loading="lazy"
+      loading={compact ? 'eager' : 'lazy'}
       decoding="async"
       onError={() => setAttemptIdx((prev) => prev + 1)}
       className={`object-contain bg-white ${compact ? 'p-1' : 'p-2.5'} ${className}`}

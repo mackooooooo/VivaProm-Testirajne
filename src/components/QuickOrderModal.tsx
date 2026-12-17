@@ -255,7 +255,7 @@ export function QuickOrderModal({
                     />
                     <button
                       type="button"
-                      onClick={() => setQuantity((q) => Math.min(99999, q + 1))}
+                      onClick={() => setQuantity((q) => Math.min(9999, q + 1))}
                       aria-label="Зголеми количина"
                       className="w-9 h-9 flex items-center justify-center text-[#C8C2BC] hover:text-[#F26522] cursor-pointer"
                     >

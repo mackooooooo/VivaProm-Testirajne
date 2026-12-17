@@ -36,6 +36,13 @@
     outline: 2px solid #F26522;
     outline-offset: 2px;
   }
+
+  /* Avoid duplicate native clear buttons alongside custom X clear controls */
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
 }
 
 /* Dark industrial custom scrollbar */
