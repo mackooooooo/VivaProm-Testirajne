@@ -157,23 +157,50 @@ function getRawAdminCatalog(): Promise<RawAdminCatalogFile> {
   return rawAdminCatalogPromise;
 }
 
+const LAST_GOOD_ADMIN_OVERLAY_KEY = 'vivaprom_last_good_overlay_v1';
+
+function readCachedAdminOverlay(): CatalogOverlayPayload | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(LAST_GOOD_ADMIN_OVERLAY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CatalogOverlayPayload>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      ok: true,
+      defaultActive: parsed.defaultActive !== false,
+      overrides: Array.isArray(parsed.overrides) ? parsed.overrides : [],
+      images: parsed.images && typeof parsed.images === 'object' ? parsed.images : {},
+      imageStatuses:
+        parsed.imageStatuses && typeof parsed.imageStatuses === 'object'
+          ? parsed.imageStatuses
+          : {},
+      degraded: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchLiveAdminOverlay(): Promise<CatalogOverlayPayload> {
   try {
     const res = await fetch(`/api/catalog-overlay?t=${adminOverlayNonce}`, {
       cache: 'no-store',
     });
     if (!res.ok) {
-      return {
-        ok: true,
-        defaultActive: true,
-        overrides: [],
-        images: {},
-        imageStatuses: {},
-        degraded: true,
-      };
+      return (
+        readCachedAdminOverlay() ?? {
+          ok: true,
+          defaultActive: true,
+          overrides: [],
+          images: {},
+          imageStatuses: {},
+          degraded: true,
+        }
+      );
     }
     const data = (await res.json()) as Partial<CatalogOverlayPayload>;
-    return {
+    const normalized: CatalogOverlayPayload = {
       ok: true,
       defaultActive: data?.defaultActive !== false,
       overrides: Array.isArray(data?.overrides) ? data.overrides : [],
@@ -184,15 +211,49 @@ async function fetchLiveAdminOverlay(): Promise<CatalogOverlayPayload> {
           : {},
       degraded: Boolean(data?.degraded),
     };
+
+    if (normalized.degraded) {
+      const prev = readCachedAdminOverlay();
+      if (prev) {
+        return {
+          ok: true,
+          defaultActive:
+            normalized.overrides.length > 0
+              ? normalized.defaultActive
+              : prev.defaultActive,
+          overrides:
+            normalized.overrides.length > 0 ? normalized.overrides : prev.overrides,
+          images: { ...prev.images, ...normalized.images },
+          imageStatuses: { ...prev.imageStatuses, ...normalized.imageStatuses },
+          degraded: true,
+        };
+      }
+      return normalized;
+    }
+
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(
+          LAST_GOOD_ADMIN_OVERLAY_KEY,
+          JSON.stringify(normalized)
+        );
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    return normalized;
   } catch {
-    return {
-      ok: true,
-      defaultActive: true,
-      overrides: [],
-      images: {},
-      imageStatuses: {},
-      degraded: true,
-    };
+    return (
+      readCachedAdminOverlay() ?? {
+        ok: true,
+        defaultActive: true,
+        overrides: [],
+        images: {},
+        imageStatuses: {},
+        degraded: true,
+      }
+    );
   }
 }
 

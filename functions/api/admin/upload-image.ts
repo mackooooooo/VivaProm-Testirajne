@@ -3,10 +3,12 @@ import {
   getClientIp,
   isValidSlikaKod,
   recordAdminAuditLog,
+  SECURITY_RESPONSE_HEADERS,
 } from '../_security';
 import {
   isD1QuotaError,
   purgeCatalogOverlayEdgeCache,
+  putEdgeCachedResponse,
 } from '../_shared/catalogFallback';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 import { requireAdminAuth } from './_auth';
@@ -167,6 +169,27 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       .catch(() => null);
 
     const apiUrl = `/api/images/${encodeURIComponent(slikaKod)}.webp?v=${updatedAt}`;
+
+    // Immediately pre-warm Cloudflare Edge cache with immutable 1-year headers so the
+    // owner's uploaded photo is served instantly from Edge with 0 D1 reads on subsequent views!
+    try {
+      const origin = new URL(context.request.url).origin;
+      const cacheKeyReq = new Request(`${origin}${apiUrl}`, { method: 'GET' });
+      const warmRes = new Response(bytes, {
+        status: 200,
+        headers: {
+          ...SECURITY_RESPONSE_HEADERS,
+          'Content-Type': verifiedMime,
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'Content-Disposition': 'inline',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+          ETag: `W/"${slikaKod}-${updatedAt}"`,
+        },
+      });
+      putEdgeCachedResponse(context, cacheKeyReq, warmRes);
+    } catch {
+      // non-fatal in local dev
+    }
 
     await purgeCatalogOverlayEdgeCache(context.request.url);
 

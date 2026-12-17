@@ -20,6 +20,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   }
 
   try {
+    let coreReadFailed = false;
+
     const [overridesRes, imagesRes, defaultActiveRow, imageStatusRes] = await Promise.all([
       context.env.DB.prepare(
         `SELECT id, deleted, parent_sku, parent_naziv, varijanta_tip, varijanta_vrednost,
@@ -28,17 +30,26 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
          FROM product_overrides`
       )
         .all<ProductOverrideRow>()
-        .catch(() => ({ results: [] as ProductOverrideRow[] })),
+        .catch(() => {
+          coreReadFailed = true;
+          return { results: [] as ProductOverrideRow[] };
+        }),
       context.env.DB.prepare(
         `SELECT slika_kod, updated_at FROM product_images`
       )
         .all<{ slika_kod: string; updated_at: string }>()
-        .catch(() => ({ results: [] as { slika_kod: string; updated_at: string }[] })),
+        .catch(() => {
+          coreReadFailed = true;
+          return { results: [] as { slika_kod: string; updated_at: string }[] };
+        }),
       context.env.DB.prepare(
         `SELECT value FROM catalog_settings WHERE key = 'default_active' LIMIT 1`
       )
         .first<{ value: string }>()
-        .catch(() => null),
+        .catch(() => {
+          // Table may not exist yet or D1 quota error — mark degraded only if overrides/images failed too
+          return null;
+        }),
       context.env.DB.prepare(
         `SELECT parent_sku, image_status FROM image_status_overrides`
       )
@@ -64,6 +75,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       }
     }
 
+    // NEVER cache a partial/degraded response (e.g. if product_images failed transiently while overrides succeeded)
     const response = jsonResponse(
       {
         ok: true,
@@ -71,16 +83,18 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         overrides: overridesRes.results ?? [],
         images,
         imageStatuses,
+        ...(coreReadFailed ? { degraded: true } : {}),
       },
       200,
       {
-        'Cache-Control': bypassCache
-          ? 'no-store'
-          : 'public, max-age=15, s-maxage=15',
+        'Cache-Control':
+          bypassCache || coreReadFailed
+            ? 'no-store'
+            : 'public, max-age=15, s-maxage=15',
       }
     );
 
-    if (!bypassCache) {
+    if (!bypassCache && !coreReadFailed) {
       putEdgeCachedResponse(context, context.request, response);
     }
 
@@ -97,7 +111,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         degraded: true,
       },
       200,
-      { 'Cache-Control': 'public, max-age=30, s-maxage=30' }
+      { 'Cache-Control': 'no-store' }
     );
   }
 };

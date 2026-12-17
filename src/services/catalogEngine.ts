@@ -184,22 +184,67 @@ function getRawCatalog(): Promise<RawCatalogFile> {
   return rawCatalogPromise;
 }
 
+const LAST_GOOD_OVERLAY_KEY = 'vivaprom_last_good_overlay_v1';
+
+function readCachedOverlay(): CatalogOverlayResponse | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(LAST_GOOD_OVERLAY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CatalogOverlayResponse>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      ok: true,
+      defaultActive: parsed.defaultActive !== false,
+      overrides: Array.isArray(parsed.overrides) ? parsed.overrides : [],
+      images: parsed.images && typeof parsed.images === 'object' ? parsed.images : {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedOverlay(data: CatalogOverlayResponse): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(LAST_GOOD_OVERLAY_KEY, JSON.stringify(data));
+  } catch {
+    // ignore quota/private-mode storage errors
+  }
+}
+
 async function fetchOverlay(): Promise<CatalogOverlayResponse> {
   try {
     const qs = overlayBypassNonce ? `?t=${overlayBypassNonce}` : '';
     const res = await fetch(`/api/catalog-overlay${qs}`, {
       cache: overlayBypassNonce ? 'no-store' : 'default',
     });
-    if (!res.ok) return { ok: true, defaultActive: true, overrides: [], images: {} };
-    const data = (await res.json()) as Partial<CatalogOverlayResponse>;
-    return {
+    if (!res.ok) {
+      return readCachedOverlay() ?? { ok: true, defaultActive: true, overrides: [], images: {} };
+    }
+    const data = (await res.json()) as Partial<CatalogOverlayResponse> & { degraded?: boolean };
+    const normalized: CatalogOverlayResponse = {
       ok: true,
       defaultActive: data?.defaultActive !== false,
       overrides: Array.isArray(data?.overrides) ? data.overrides : [],
       images: data?.images && typeof data.images === 'object' ? data.images : {},
     };
+    if (data?.degraded) {
+      const prev = readCachedOverlay();
+      if (prev) {
+        return {
+          ok: true,
+          defaultActive: normalized.overrides.length > 0 ? normalized.defaultActive : prev.defaultActive,
+          overrides: normalized.overrides.length > 0 ? normalized.overrides : prev.overrides,
+          images: { ...prev.images, ...normalized.images },
+        };
+      }
+      return normalized;
+    }
+    writeCachedOverlay(normalized);
+    return normalized;
   } catch {
-    return { ok: true, defaultActive: true, overrides: [], images: {} };
+    return readCachedOverlay() ?? { ok: true, defaultActive: true, overrides: [], images: {} };
   }
 }
 

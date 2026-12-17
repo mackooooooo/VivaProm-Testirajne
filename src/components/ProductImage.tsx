@@ -26,6 +26,10 @@ export function ProductImage({
   cacheBust,
   compact = false,
 }: ProductImageProps) {
+  const hasOwnerUploadedImage = Boolean(
+    cacheBust || customImageAt || fallbackCustomImageAt
+  );
+
   const candidates = useMemo(() => {
     const urls: string[] = [];
     const seen = new Set<string>();
@@ -38,19 +42,25 @@ export function ProductImage({
 
     if (slikaKod) {
       const safeKod = encodeURIComponent(slikaKod);
-      // 1. Admin-uploaded image on this exact SKU takes highest priority
+      // 1. Owner/admin-uploaded image on this exact SKU takes absolute priority
       const customVersion = cacheBust ? String(cacheBust) : customImageAt;
       if (customVersion) {
         add(`/api/images/${safeKod}.webp?v=${encodeURIComponent(customVersion)}`);
       }
     }
 
-    // 2. Admin-uploaded image on the parent primary SKU overrides old CDN images of sibling variants
+    // 2. Owner/admin-uploaded image on the parent primary SKU
     if (fallbackSlikaKod && fallbackSlikaKod !== slikaKod && fallbackCustomImageAt) {
       const safeFallback = encodeURIComponent(fallbackSlikaKod);
       add(
         `/api/images/${safeFallback}.webp?v=${encodeURIComponent(fallbackCustomImageAt)}`
       );
+    }
+
+    // CRITICAL: If the owner explicitly uploaded a custom image from their computer,
+    // NEVER fall back to the old scraped CDN image on vivaprom-images.pages.dev!
+    if (hasOwnerUploadedImage) {
+      return urls;
     }
 
     // 3. Static CDN images (skip guaranteed-404 CDN lookup for own-production concrete items
@@ -66,15 +76,43 @@ export function ProductImage({
     }
 
     return urls;
-  }, [slikaKod, fallbackSlikaKod, customImageAt, fallbackCustomImageAt, cacheBust, kategorija]);
+  }, [
+    slikaKod,
+    fallbackSlikaKod,
+    customImageAt,
+    fallbackCustomImageAt,
+    cacheBust,
+    kategorija,
+    hasOwnerUploadedImage,
+  ]);
 
   const [attemptIdx, setAttemptIdx] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     setAttemptIdx(0);
+    setRetryCount(0);
   }, [slikaKod, fallbackSlikaKod, customImageAt, fallbackCustomImageAt, cacheBust]);
 
-  const activeSrc = candidates[attemptIdx];
+  const baseSrc = candidates[attemptIdx];
+  const activeSrc =
+    baseSrc && retryCount > 0
+      ? `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}r=${retryCount}`
+      : baseSrc;
+
+  const handleImgError = () => {
+    // For owner-uploaded custom images, retry transiently up to 2 times before showing
+    // the clean SVG placeholder — NEVER revert to the old scraped CDN image.
+    if (hasOwnerUploadedImage && retryCount < 2) {
+      const nextRetry = retryCount + 1;
+      window.setTimeout(() => {
+        setRetryCount(nextRetry);
+      }, nextRetry * 650);
+      return;
+    }
+    setRetryCount(0);
+    setAttemptIdx((prev) => prev + 1);
+  };
 
   if (!activeSrc) {
     const isOwn = kategorija === 'Наши производи';
@@ -134,7 +172,7 @@ export function ProductImage({
       alt={alt}
       loading={compact ? 'eager' : 'lazy'}
       decoding="async"
-      onError={() => setAttemptIdx((prev) => prev + 1)}
+      onError={handleImgError}
       className={`object-contain bg-white ${compact ? 'p-1' : 'p-2.5'} ${className}`}
     />
   );
