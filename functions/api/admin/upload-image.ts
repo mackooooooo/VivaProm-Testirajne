@@ -4,6 +4,10 @@ import {
   isValidSlikaKod,
   recordAdminAuditLog,
 } from '../_security';
+import {
+  isD1QuotaError,
+  purgeCatalogOverlayEdgeCache,
+} from '../_shared/catalogFallback';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 import { requireAdminAuth } from './_auth';
 
@@ -108,6 +112,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       ).replace(/\/+$/, '');
       const publicUrl = basePublic ? `${basePublic}/${key}` : `/api/images/${encodeURIComponent(slikaKod)}.webp?v=${updatedAt}`;
 
+      await purgeCatalogOverlayEdgeCache(context.request.url);
+
       await recordAdminAuditLog(
         context.env.DB,
         'image_upload',
@@ -162,6 +168,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     const apiUrl = `/api/images/${encodeURIComponent(slikaKod)}.webp?v=${updatedAt}`;
 
+    await purgeCatalogOverlayEdgeCache(context.request.url);
+
     await recordAdminAuditLog(
       context.env.DB,
       'image_upload',
@@ -182,6 +190,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       { 'Cache-Control': 'no-store' }
     );
   } catch (err) {
+    if (isD1QuotaError(err)) {
+      return errorResponse(
+        'Дневниот бесплатен лимит на Cloudflare D1 базата е исполнет за денес (се ресетира автоматски во 01:00 по полноќ).',
+        503
+      );
+    }
     console.error('POST /api/admin/upload-image error:', err);
     return errorResponse('Грешка при прикачување на сликата.', 500);
   }

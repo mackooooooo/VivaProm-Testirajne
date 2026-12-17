@@ -1,5 +1,11 @@
 import { BUSINESS_CONFIG } from '../config/business';
 import {
+  invalidateAdminCatalogCache,
+  queryAdminImageReview,
+  queryAdminProducts,
+  queryAdminProductStats,
+} from './adminCatalogEngine';
+import {
   invalidateCatalogCache,
   queryAllStaticCategories,
   queryCatalogCategories,
@@ -221,7 +227,9 @@ export async function adminLogin(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password }),
   });
-  return parseJsonOrThrow<{ ok: true; token: string }>(res);
+  const data = await parseJsonOrThrow<{ ok: true; token: string }>(res);
+  invalidateAdminCatalogCache();
+  return data;
 }
 
 export async function adminLogout(token: string): Promise<void> {
@@ -237,10 +245,39 @@ export async function adminLogout(token: string): Promise<void> {
 }
 
 export async function fetchAdminStats(token: string): Promise<AdminStatsResponse> {
-  const res = await fetch('/api/admin/stats', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return parseJsonOrThrow<AdminStatsResponse>(res, true);
+  if (!token) throw new AdminAuthError('Потребна е најава.', 401);
+
+  const [ordersRes, prodStats] = await Promise.all([
+    fetch('/api/admin/stats?orders_only=1', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((res) =>
+      parseJsonOrThrow<{
+        ok: true;
+        totalOrders: number;
+        newOrders: number;
+        totalQuotes: number;
+        newQuotes: number;
+      }>(res, true)
+    ),
+    queryAdminProductStats(),
+  ]);
+
+  return {
+    ok: true,
+    totalArticles: prodStats.totalArticles,
+    totalSkus: prodStats.totalSkus,
+    activeSkus: prodStats.activeSkus,
+    flaggedCount: prodStats.flaggedCount,
+    imageReviewCount: prodStats.imageReviewCount,
+    missingImagesCount: prodStats.missingImagesCount,
+    uncertainImagesCount: prodStats.uncertainImagesCount,
+    universalImagesCount: prodStats.universalImagesCount,
+    verifiedImagesCount: prodStats.verifiedImagesCount,
+    totalOrders: Number(ordersRes.totalOrders ?? 0),
+    newOrders: Number(ordersRes.newOrders ?? 0),
+    totalQuotes: Number(ordersRes.totalQuotes ?? 0),
+    newQuotes: Number(ordersRes.newQuotes ?? 0),
+  };
 }
 
 export async function fetchAdminOrders(
@@ -293,20 +330,8 @@ export async function fetchAdminProducts(
     limit?: number;
   }
 ): Promise<AdminProductsResponse> {
-  const search = new URLSearchParams();
-  if (params.q?.trim()) search.set('q', params.q.trim());
-  if (params.kategorija) search.set('kategorija', params.kategorija);
-  if (params.podkategorija) search.set('podkategorija', params.podkategorija);
-  if (params.pod_podkategorija) search.set('pod_podkategorija', params.pod_podkategorija);
-  if (params.status && params.status !== 'all') search.set('status', params.status);
-  if (params.page && params.page > 1) search.set('page', String(params.page));
-  if (params.limit) search.set('limit', String(params.limit));
-
-  const qs = search.toString();
-  const res = await fetch(`/api/admin/products${qs ? `?${qs}` : ''}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return parseJsonOrThrow<AdminProductsResponse>(res, true);
+  if (!token) throw new AdminAuthError('Потребна е најава.', 401);
+  return queryAdminProducts(params);
 }
 
 export async function updateAdminProduct(
@@ -340,6 +365,7 @@ export async function updateAdminProduct(
   });
   const data = await parseJsonOrThrow<{ ok: true; product: Product }>(res, true);
   invalidateCatalogCache();
+  invalidateAdminCatalogCache();
   return data;
 }
 
@@ -369,6 +395,7 @@ export async function createAdminProduct(
   });
   const data = await parseJsonOrThrow<{ ok: true; product: Product }>(res, true);
   invalidateCatalogCache();
+  invalidateAdminCatalogCache();
   return data;
 }
 
@@ -386,6 +413,7 @@ export async function deleteAdminProduct(
     deletedSlikaKod: string;
   }>(res, true);
   invalidateCatalogCache();
+  invalidateAdminCatalogCache();
   return data;
 }
 
@@ -415,6 +443,7 @@ export async function bulkUpdateAdminProductStatus(
     defaultActive: boolean;
   }>(res, true);
   invalidateCatalogCache();
+  invalidateAdminCatalogCache();
   return data;
 }
 
@@ -446,6 +475,7 @@ export async function uploadAdminProductImage(
     storage?: 'r2' | 'd1';
   }>(res, true);
   invalidateCatalogCache();
+  invalidateAdminCatalogCache();
   return data;
 }
 
@@ -498,19 +528,8 @@ export async function fetchAdminImageReview(
     limit?: number;
   }
 ): Promise<ImageReviewResponse> {
-  const search = new URLSearchParams();
-  if (params.filter) search.set('filter', params.filter);
-  if (params.q?.trim()) search.set('q', params.q.trim());
-  if (params.kategorija) search.set('kategorija', params.kategorija);
-  if (params.podkategorija) search.set('podkategorija', params.podkategorija);
-  if (params.page && params.page > 1) search.set('page', String(params.page));
-  if (params.limit) search.set('limit', String(params.limit));
-
-  const qs = search.toString();
-  const res = await fetch(`/api/admin/image-review${qs ? `?${qs}` : ''}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return parseJsonOrThrow<ImageReviewResponse>(res, true);
+  if (!token) throw new AdminAuthError('Потребна е најава.', 401);
+  return queryAdminImageReview(params);
 }
 
 export async function updateAdminImageStatus(
@@ -534,10 +553,12 @@ export async function updateAdminImageStatus(
       image_status: imageStatus,
     }),
   });
-  return parseJsonOrThrow<{
+  const data = await parseJsonOrThrow<{
     ok: true;
     parent_sku: string;
     image_status: ImageReviewStatus;
     updatedRows: number;
   }>(res, true);
+  invalidateAdminCatalogCache();
+  return data;
 }

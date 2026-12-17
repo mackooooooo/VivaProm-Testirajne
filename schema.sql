@@ -125,3 +125,9 @@ CREATE TABLE IF NOT EXISTS catalog_settings (
   value TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS image_status_overrides (
+  parent_sku TEXT PRIMARY KEY,
+  image_status TEXT NOT NULL DEFAULT 'verified',
+  updated_at TEXT NOT NULL DEFAULT ''
+);

@@ -20,7 +20,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   }
 
   try {
-    const [overridesRes, imagesRes, defaultActiveRow] = await Promise.all([
+    const [overridesRes, imagesRes, defaultActiveRow, imageStatusRes] = await Promise.all([
       context.env.DB.prepare(
         `SELECT id, deleted, parent_sku, parent_naziv, varijanta_tip, varijanta_vrednost,
                 sifra, slika_kod, naziv_mk, prodcenad, kategorija, podkategorija,
@@ -39,6 +39,13 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       )
         .first<{ value: string }>()
         .catch(() => null),
+      context.env.DB.prepare(
+        `SELECT parent_sku, image_status FROM image_status_overrides`
+      )
+        .all<{ parent_sku: string; image_status: string }>()
+        .catch(() => ({
+          results: [] as { parent_sku: string; image_status: string }[],
+        })),
     ]);
 
     const defaultActive = defaultActiveRow?.value !== '0';
@@ -50,12 +57,20 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       }
     }
 
+    const imageStatuses: Record<string, string> = {};
+    for (const row of imageStatusRes.results ?? []) {
+      if (row.parent_sku && row.image_status) {
+        imageStatuses[row.parent_sku] = row.image_status;
+      }
+    }
+
     const response = jsonResponse(
       {
         ok: true,
         defaultActive,
         overrides: overridesRes.results ?? [],
         images,
+        imageStatuses,
       },
       200,
       {
@@ -78,6 +93,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         defaultActive: true,
         overrides: [],
         images: {},
+        imageStatuses: {},
         degraded: true,
       },
       200,

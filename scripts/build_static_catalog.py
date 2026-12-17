@@ -68,9 +68,20 @@ def main():
         SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
                varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
                naziv_mk, prodcenad, kategorija, podkategorija, pod_podkategorija,
-               aktiven, opis_mk, image_status
+               aktiven, opis_mk, image_status, data_flag
         FROM products
         WHERE aktiven = 1
+        ORDER BY id ASC
+        """
+    ).fetchall()
+
+    all_rows = conn.execute(
+        """
+        SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
+               varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
+               naziv_mk, prodcenad, kategorija, podkategorija, pod_podkategorija,
+               aktiven, opis_mk, image_status, data_flag
+        FROM products
         ORDER BY id ASC
         """
     ).fetchall()
@@ -246,10 +257,73 @@ def main():
     with open(os.path.join(OUT_DIR, "fallback-pages.json"), "w", encoding="utf-8") as f:
         json.dump(fallback_pages, f, ensure_ascii=False, separators=(",", ":"))
 
+    # 5. Build compact admin-catalog.json (ALL 14,997 SKUs incl. inactive, flags, image_status, opis_mk)
+    #    Eliminates 15k-30k D1 full-table scans on every /admin browse, search, filter, and stats refresh.
+    admin_pods = sorted({r["podkategorija"] for r in all_rows})
+    admin_podpods = sorted({r["pod_podkategorija"] for r in all_rows})
+    admin_pod_idx = {v: i for i, v in enumerate(admin_pods)}
+    admin_pp_idx = {v: i for i, v in enumerate(admin_podpods)}
+
+    img_statuses = ["verified", "uncertain", "universal", "missing"]
+    img_status_idx = {v: i for i, v in enumerate(img_statuses)}
+
+    flag_values = [""] + sorted({(r["data_flag"] or "").strip() for r in all_rows if (r["data_flag"] or "").strip()})
+    flag_idx = {v: i for i, v in enumerate(flag_values)}
+
+    admin_rows_out = []
+    for r in all_rows:
+        k_idx = (
+            MAIN_CATEGORY_ORDER.index(r["kategorija"])
+            if r["kategorija"] in MAIN_CATEGORY_ORDER
+            else len(MAIN_CATEGORY_ORDER) - 1
+        )
+        ps = r["parent_sku"]
+        pn = "" if r["parent_naziv"] == r["naziv_mk"] else r["parent_naziv"]
+        sk = "" if r["slika_kod"] == r["sifra"] else r["slika_kod"]
+        st = img_status_idx.get((r["image_status"] or "uncertain").strip(), 1)
+        fl = flag_idx.get((r["data_flag"] or "").strip(), 0)
+        # Tuple: [id, parent_sku, parent_naziv_or_empty, sifra, slika_kod_or_empty, naziv_mk,
+        #         prodcenad, kIdx, pIdx, ppIdx, aktiven, flagIdx, statusIdx,
+        #         varijanta_tip, varijanta_vrednost, opis_mk]
+        admin_rows_out.append([
+            int(r["id"]),
+            ps,
+            pn,
+            r["sifra"],
+            sk,
+            r["naziv_mk"],
+            float(r["prodcenad"] or 0),
+            k_idx,
+            admin_pod_idx[r["podkategorija"]],
+            admin_pp_idx[r["pod_podkategorija"]],
+            1 if int(r["aktiven"] or 0) == 1 else 0,
+            fl,
+            st,
+            r["varijanta_tip"] or "",
+            r["varijanta_vrednost"] or "",
+            r["opis_mk"] or "",
+        ])
+
+    admin_payload = {
+        "v": 1,
+        "k": MAIN_CATEGORY_ORDER,
+        "p": admin_pods,
+        "pp": admin_podpods,
+        "st": img_statuses,
+        "fl": flag_values,
+        "rows": admin_rows_out,
+    }
+    admin_cat_path = os.path.join(OUT_DIR, "admin-catalog.json")
+    admin_bytes = json.dumps(admin_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    with open(admin_cat_path, "wb") as f:
+        f.write(admin_bytes)
+
     gz_cat = len(gzip.compress(catalog_bytes, compresslevel=9))
+    gz_admin = len(gzip.compress(admin_bytes, compresslevel=9))
     print(f"Built {OUT_DIR}:")
     print(f"  categories.json     : {os.path.getsize(cat_json_path)/1024:.1f} KB")
     print(f"  catalog.json        : {len(catalog_bytes)/1024:.1f} KB (gzipped {gz_cat/1024:.1f} KB, {len(items_list)} articles)")
+    print(f"  admin-catalog.json  : {len(admin_bytes)/1024:.1f} KB (gzipped {gz_admin/1024:.1f} KB, {len(admin_rows_out)} total SKUs)")
     print(f"  prices-0..f.json    : {price_total/1024:.1f} KB total across 16 shards (~{price_total/16/1024:.1f} KB each)")
     print(f"  fallback-pages.json : {os.path.getsize(os.path.join(OUT_DIR, 'fallback-pages.json'))/1024:.1f} KB")
 

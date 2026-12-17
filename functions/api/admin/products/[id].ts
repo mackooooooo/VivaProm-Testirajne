@@ -5,6 +5,7 @@ import {
   stripControlChars,
 } from '../../_security';
 import {
+  isD1QuotaError,
   purgeCatalogOverlayEdgeCache,
   recordProductDeleted,
   recordProductOverride,
@@ -215,6 +216,12 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       'Cache-Control': 'no-store',
     });
   } catch (err) {
+    if (isD1QuotaError(err)) {
+      return errorResponse(
+        'Дневниот бесплатен лимит на Cloudflare D1 базата е исполнет за денес (се ресетира автоматски во 01:00 по полноќ).',
+        503
+      );
+    }
     console.error('PATCH /api/admin/products/:id error:', err);
     return errorResponse('Грешка при ажурирање на артиклот.', 500);
   }
@@ -299,6 +306,12 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
       { 'Cache-Control': 'no-store' }
     );
   } catch (err) {
+    if (isD1QuotaError(err)) {
+      return errorResponse(
+        'Дневниот бесплатен лимит на Cloudflare D1 базата е исполнет за денес (се ресетира автоматски во 01:00 по полноќ).',
+        503
+      );
+    }
     console.error('DELETE /api/admin/products/:id error:', err);
     return errorResponse('Грешка при бришење на артиклот.', 500);
   }

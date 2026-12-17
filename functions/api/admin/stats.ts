@@ -1,3 +1,4 @@
+import { isD1QuotaError } from '../_shared/catalogFallback';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 import { requireAdminAuth } from './_auth';
 
@@ -26,7 +27,44 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const authError = await requireAdminAuth(context.request, context.env);
   if (authError) return authError;
 
+  const url = new URL(context.request.url);
+  const ordersOnly = url.searchParams.get('orders_only') === '1';
+
   try {
+    if (ordersOnly) {
+      // Ultra-lightweight path (~2 D1 rows instead of 15,000) used by the zero-D1-read /admin UI
+      const [orderStats, quoteStats] = await Promise.all([
+        context.env.DB.prepare(
+          `SELECT
+             COUNT(*) AS totalOrders,
+             COALESCE(SUM(CASE WHEN status = 'Ново' THEN 1 ELSE 0 END), 0) AS newOrders
+           FROM orders`
+        )
+          .first<OrderStatsRow>()
+          .catch(() => ({ totalOrders: 0, newOrders: 0 })),
+        context.env.DB.prepare(
+          `SELECT
+             COUNT(*) AS totalQuotes,
+             COALESCE(SUM(CASE WHEN status = 'Ново' THEN 1 ELSE 0 END), 0) AS newQuotes
+           FROM quotes`
+        )
+          .first<QuoteStatsRow>()
+          .catch(() => ({ totalQuotes: 0, newQuotes: 0 })),
+      ]);
+
+      return jsonResponse(
+        {
+          ok: true,
+          totalOrders: Number(orderStats?.totalOrders ?? 0),
+          newOrders: Number(orderStats?.newOrders ?? 0),
+          totalQuotes: Number(quoteStats?.totalQuotes ?? 0),
+          newQuotes: Number(quoteStats?.newQuotes ?? 0),
+        },
+        200,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
     // Single-pass GROUP BY parent_sku cuts D1 row reads in half compared to scanning products twice
     const [prodStats, orderStats, quoteStats] = await Promise.all([
       context.env.DB.prepare(
@@ -93,6 +131,20 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       { 'Cache-Control': 'no-store' }
     );
   } catch (err) {
+    if (isD1QuotaError(err)) {
+      return jsonResponse(
+        {
+          ok: true,
+          degraded: true,
+          totalOrders: 0,
+          newOrders: 0,
+          totalQuotes: 0,
+          newQuotes: 0,
+        },
+        200,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
     console.error('GET /api/admin/stats error:', err);
     return errorResponse('Грешка при вчитување на статистиката.', 500);
   }

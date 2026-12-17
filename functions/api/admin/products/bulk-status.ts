@@ -3,7 +3,10 @@ import {
   readBoundedJson,
   recordAdminAuditLog,
 } from '../../_security';
-import { purgeCatalogOverlayEdgeCache } from '../../_shared/catalogFallback';
+import {
+  isD1QuotaError,
+  purgeCatalogOverlayEdgeCache,
+} from '../../_shared/catalogFallback';
 import { errorResponse, jsonResponse, type Env } from '../../_shared/types';
 import { requireAdminAuth } from '../_auth';
 
@@ -123,6 +126,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       { 'Cache-Control': 'no-store' }
     );
   } catch (err) {
+    if (isD1QuotaError(err)) {
+      return errorResponse(
+        'Дневниот бесплатен лимит на Cloudflare D1 базата е исполнет за денес (се ресетира автоматски во 01:00 по полноќ).',
+        503
+      );
+    }
     console.error('POST /api/admin/products/bulk-status error:', err);
     return errorResponse(
       'Грешка при масовно ажурирање на статусот на артиклите.',

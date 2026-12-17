@@ -3,6 +3,10 @@ import {
   readBoundedJson,
   recordAdminAuditLog,
 } from '../_security';
+import {
+  isD1QuotaError,
+  purgeCatalogOverlayEdgeCache,
+} from '../_shared/catalogFallback';
 import { extractSearchTokens } from '../_shared/search';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 import { requireAdminAuth } from './_auth';
@@ -323,6 +327,29 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       .bind(imageStatus, parentSku)
       .run();
 
+    await context.env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS image_status_overrides (
+         parent_sku TEXT PRIMARY KEY,
+         image_status TEXT NOT NULL DEFAULT 'verified',
+         updated_at TEXT NOT NULL DEFAULT ''
+       )`
+    )
+      .run()
+      .catch(() => null);
+
+    await context.env.DB.prepare(
+      `INSERT INTO image_status_overrides (parent_sku, image_status, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(parent_sku) DO UPDATE SET
+         image_status = excluded.image_status,
+         updated_at = excluded.updated_at`
+    )
+      .bind(parentSku, imageStatus, String(Date.now()))
+      .run()
+      .catch(() => null);
+
+    await purgeCatalogOverlayEdgeCache(context.request.url);
+
     await recordAdminAuditLog(
       context.env.DB,
       'image_status_update',
@@ -341,6 +368,12 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       { 'Cache-Control': 'no-store' }
     );
   } catch (err) {
+    if (isD1QuotaError(err)) {
+      return errorResponse(
+        'Дневниот бесплатен лимит на Cloudflare D1 базата е исполнет за денес (се ресетира автоматски во 01:00 по полноќ).',
+        503
+      );
+    }
     console.error('PATCH /api/admin/image-review error:', err);
     return errorResponse('Грешка при ажурирање на статусот на сликата.', 500);
   }
