@@ -3,7 +3,9 @@ import {
   detectVerifiedImageType,
   getClientIp,
   readBoundedJson,
+  stripControlChars,
 } from './_security';
+import { isD1QuotaError } from './_shared/catalogFallback';
 import { dispatchQuoteNotifications } from './_shared/notifications';
 import { errorResponse, jsonResponse, type Env } from './_shared/types';
 
@@ -17,13 +19,13 @@ function generateQuoteReference(now: Date = new Date()): string {
   const y = now.getUTCFullYear();
   const m = String(now.getUTCMonth() + 1).padStart(2, '0');
   const d = String(now.getUTCDate()).padStart(2, '0');
-  const bytes = new Uint8Array(4);
+  // 8 independent CSPRNG bytes -> 8-char base32 suffix (40 bits of true cryptographic entropy)
+  const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
   const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   let suffix = '';
-  for (let i = 0; i < 6; i++) {
-    const val = i < bytes.length ? bytes[i] : bytes[i % bytes.length] ^ (i * 31);
-    suffix += alphabet[val % alphabet.length];
+  for (let i = 0; i < bytes.length; i++) {
+    suffix += alphabet[bytes[i] % alphabet.length];
   }
   return `PN-${y}${m}${d}-${suffix}`;
 }
@@ -74,7 +76,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       const formData = await context.request.formData();
       const getStr = (key: string) => {
         const val = formData.get(key);
-        return typeof val === 'string' ? val.trim() : '';
+        return typeof val === 'string' ? stripControlChars(val).trim() : '';
       };
       customer_name = getStr('customer_name');
       phone = getStr('phone');
@@ -99,13 +101,22 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         return errorResponse(parsed.error, parsed.status);
       }
       const body = parsed.data;
-      customer_name = typeof body.customer_name === 'string' ? body.customer_name.trim() : '';
-      phone = typeof body.phone === 'string' ? body.phone.trim() : '';
-      email = typeof body.email === 'string' ? body.email.trim() : '';
+      customer_name =
+        typeof body.customer_name === 'string'
+          ? stripControlChars(body.customer_name).trim()
+          : '';
+      phone =
+        typeof body.phone === 'string' ? stripControlChars(body.phone).trim() : '';
+      email =
+        typeof body.email === 'string' ? stripControlChars(body.email).trim() : '';
       delivery_place =
-        typeof body.delivery_place === 'string' ? body.delivery_place.trim() : '';
+        typeof body.delivery_place === 'string'
+          ? stripControlChars(body.delivery_place).trim()
+          : '';
       materials_list =
-        typeof body.materials_list === 'string' ? body.materials_list.trim() : '';
+        typeof body.materials_list === 'string'
+          ? stripControlChars(body.materials_list).trim()
+          : '';
       website_url =
         typeof body.website_url === 'string' ? body.website_url.trim() : '';
     }
@@ -152,25 +163,31 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     // D1-backed rate limiting (max 5 quotes per 10 minutes per IP or phone)
     const ip = getClientIp(context.request);
     for (const key of [`quote:ip:${ip}`, `quote:phone:${phoneDigits}`]) {
-      const rl = await checkAndIncrementRateLimit(
-        context.env.DB,
-        key,
-        RATE_LIMIT_MAX_QUOTES,
-        RATE_LIMIT_WINDOW_MINUTES
-      );
-      if (!rl.allowed) {
-        return jsonResponse(
-          {
-            ok: false,
-            error:
-              'Премногу барања за кратко време. Обидете се повторно за 10 минути или јавете се на +389 77 791 000.',
-          },
-          429,
-          {
-            'Cache-Control': 'no-store',
-            'Retry-After': String(rl.retryAfterSeconds),
-          }
+      try {
+        const rl = await checkAndIncrementRateLimit(
+          context.env.DB,
+          key,
+          RATE_LIMIT_MAX_QUOTES,
+          RATE_LIMIT_WINDOW_MINUTES
         );
+        if (!rl.allowed) {
+          return jsonResponse(
+            {
+              ok: false,
+              error:
+                'Премногу барања за кратко време. Обидете се повторно за 10 минути или јавете се на +389 77 791 000.',
+            },
+            429,
+            {
+              'Cache-Control': 'no-store',
+              'Retry-After': String(rl.retryAfterSeconds),
+            }
+          );
+        }
+      } catch (rlErr) {
+        if (!isD1QuotaError(rlErr)) throw rlErr;
+        console.warn('Quote rate-limit D1 quota degraded bypass:', rlErr);
+        break;
       }
     }
 

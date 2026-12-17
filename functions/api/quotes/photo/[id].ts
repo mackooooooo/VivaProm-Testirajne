@@ -1,8 +1,15 @@
-import { SECURITY_RESPONSE_HEADERS } from '../../_security';
-import { errorResponse, type Env } from '../../_shared/types';
+import {
+  checkAndIncrementRateLimit,
+  getClientIp,
+  SECURITY_RESPONSE_HEADERS,
+} from '../../_security';
+import { isD1QuotaError } from '../../_shared/catalogFallback';
+import { errorResponse, jsonResponse, type Env } from '../../_shared/types';
 import { requireAdminAuth, timingSafeEqualStrings } from '../../admin/_auth';
 
 const SAFE_QUOTE_PHOTO_MIMES = new Set(['image/webp', 'image/png', 'image/jpeg']);
+const PHOTO_FAIL_LIMIT = 15;
+const PHOTO_FAIL_WINDOW_MINUTES = 15;
 
 interface QuotePhotoRow {
   reference: string;
@@ -29,24 +36,56 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       return errorResponse('Невалиден ID на барање.', 400);
     }
 
+    const url = new URL(context.request.url);
+    const refParam = url.searchParams.get('ref')?.trim() || '';
+    const adminAuthError = await requireAdminAuth(context.request, context.env);
+    const isAdmin = adminAuthError === null;
+
+    // Without admin auth, require a plausibly formatted reference BEFORE touching quote existence
+    // to prevent unauthenticated quote ID enumeration / IDOR probing.
+    if (!isAdmin && !/^PN-\d{8}-[A-Z0-9]{6,12}$/i.test(refParam)) {
+      return errorResponse('Пристапот до фотографијата е забранет.', 401);
+    }
+
     const row = await context.env.DB.prepare(
       `SELECT reference, photo_key, photo_data FROM quotes WHERE id = ?`
     )
       .bind(id)
       .first<QuotePhotoRow>();
 
-    if (!row) {
-      return errorResponse('Фотографијата не е пронајдена.', 404);
+    if (!isAdmin) {
+      const refMatches = Boolean(
+        row && (await timingSafeEqualStrings(refParam.toUpperCase(), row.reference.toUpperCase()))
+      );
+      if (!refMatches) {
+        const ip = getClientIp(context.request);
+        try {
+          const rl = await checkAndIncrementRateLimit(
+            context.env.DB,
+            `quote_photo_fail:ip:${ip}`,
+            PHOTO_FAIL_LIMIT,
+            PHOTO_FAIL_WINDOW_MINUTES
+          );
+          if (!rl.allowed) {
+            return jsonResponse(
+              { ok: false, error: 'Премногу неуспешни обиди. Обидете се подоцна.' },
+              429,
+              {
+                'Cache-Control': 'no-store',
+                'Retry-After': String(rl.retryAfterSeconds),
+              }
+            );
+          }
+        } catch (rlErr) {
+          if (!isD1QuotaError(rlErr)) throw rlErr;
+        }
+        // Uniform 401 whether ID exists or ref is wrong (prevents ID enumeration)
+        return errorResponse('Пристапот до фотографијата е забранет.', 401);
+      }
     }
 
-    const url = new URL(context.request.url);
-    const refParam = url.searchParams.get('ref')?.trim() || '';
-    const refMatches =
-      refParam.length > 0 && (await timingSafeEqualStrings(refParam, row.reference));
-
-    if (!refMatches) {
-      const authError = await requireAdminAuth(context.request, context.env);
-      if (authError) return authError;
+    if (!row) {
+      return errorResponse('Фотографијата не е пронајдена.', 404);
     }
 
     if (row.photo_key && context.env.IMAGES) {
@@ -58,6 +97,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         if (!SAFE_QUOTE_PHOTO_MIMES.has(ct)) {
           headers.set('Content-Type', 'image/webp');
         }
+        headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
+        headers.set('Content-Disposition', 'inline');
         headers.set('Cache-Control', 'private, max-age=3600');
         return new Response(obj.body, { status: 200, headers });
       }
@@ -71,6 +112,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
           headers: {
             ...SECURITY_RESPONSE_HEADERS,
             'Content-Type': decoded.mime,
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+            'Content-Disposition': 'inline',
             'Cache-Control': 'private, max-age=3600',
           },
         });

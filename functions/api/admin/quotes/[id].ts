@@ -1,4 +1,9 @@
 import {
+  getClientIp,
+  readBoundedJson,
+  recordAdminAuditLog,
+} from '../../_security';
+import {
   ALLOWED_QUOTE_STATUSES,
   errorResponse,
   jsonResponse,
@@ -30,10 +35,15 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       return errorResponse('Невалиден ID на барање.', 400);
     }
 
-    const body = (await context.request.json().catch(() => null)) as {
-      status?: unknown;
-    } | null;
-    const status = typeof body?.status === 'string' ? body.status.trim() : '';
+    const parsed = await readBoundedJson<{ status?: unknown }>(
+      context.request,
+      8 * 1024
+    );
+    if (!parsed.ok) {
+      return errorResponse(parsed.error, parsed.status);
+    }
+    const status =
+      typeof parsed.data.status === 'string' ? parsed.data.status.trim() : '';
 
     if (!(ALLOWED_QUOTE_STATUSES as readonly string[]).includes(status)) {
       return errorResponse(
@@ -69,6 +79,13 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     )
       .bind(id)
       .first<AdminQuoteRow>();
+
+    await recordAdminAuditLog(
+      context.env.DB,
+      'quote_status_update',
+      `quote:${id}->${status}`,
+      getClientIp(context.request)
+    );
 
     return jsonResponse(
       {
@@ -129,6 +146,13 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
         // Ignore R2 cleanup error
       }
     }
+
+    await recordAdminAuditLog(
+      context.env.DB,
+      'quote_delete',
+      `quote:${id}`,
+      getClientIp(context.request)
+    );
 
     return jsonResponse({ ok: true, deletedId: id }, 200, {
       'Cache-Control': 'no-store',

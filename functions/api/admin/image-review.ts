@@ -1,4 +1,8 @@
-import { readBoundedJson } from '../_security';
+import {
+  getClientIp,
+  readBoundedJson,
+  recordAdminAuditLog,
+} from '../_security';
 import { extractSearchTokens } from '../_shared/search';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 import { requireAdminAuth } from './_auth';
@@ -318,6 +322,13 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     )
       .bind(imageStatus, parentSku)
       .run();
+
+    await recordAdminAuditLog(
+      context.env.DB,
+      'image_status_update',
+      `${parentSku}->${imageStatus}`,
+      getClientIp(context.request)
+    );
 
     return jsonResponse(
       {

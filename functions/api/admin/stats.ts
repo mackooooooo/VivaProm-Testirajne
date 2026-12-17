@@ -1,14 +1,11 @@
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 import { requireAdminAuth } from './_auth';
 
-interface ProductStatsRow {
+interface CombinedProductStatsRow {
   totalArticles: number;
   totalSkus: number;
   activeSkus: number;
   flaggedCount: number;
-}
-
-interface ImageStatsRow {
   missingImagesCount: number;
   uncertainImagesCount: number;
   universalImagesCount: number;
@@ -30,24 +27,29 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   if (authError) return authError;
 
   try {
-    const [prodStats, imageStats, orderStats, quoteStats] = await Promise.all([
+    // Single-pass GROUP BY parent_sku cuts D1 row reads in half compared to scanning products twice
+    const [prodStats, orderStats, quoteStats] = await Promise.all([
       context.env.DB.prepare(
         `SELECT
-           COUNT(DISTINCT parent_sku) AS totalArticles,
-           COUNT(*) AS totalSkus,
-           COALESCE(SUM(CASE WHEN aktiven = 1 THEN 1 ELSE 0 END), 0) AS activeSkus,
-           COALESCE(SUM(CASE WHEN data_flag IS NOT NULL AND TRIM(data_flag) != '' THEN 1 ELSE 0 END), 0) AS flaggedCount
-         FROM products`
-      ).first<ProductStatsRow>(),
-      context.env.DB.prepare(
-        `SELECT
-           COALESCE(SUM(CASE WHEN p.image_status = 'missing' THEN 1 ELSE 0 END), 0) AS missingImagesCount,
-           COALESCE(SUM(CASE WHEN p.image_status = 'uncertain' THEN 1 ELSE 0 END), 0) AS uncertainImagesCount,
-           COALESCE(SUM(CASE WHEN p.image_status = 'universal' THEN 1 ELSE 0 END), 0) AS universalImagesCount,
-           COALESCE(SUM(CASE WHEN p.image_status = 'verified' THEN 1 ELSE 0 END), 0) AS verifiedImagesCount
-         FROM (SELECT MIN(id) AS first_id FROM products GROUP BY parent_sku) g
-         JOIN products p ON p.id = g.first_id`
-      ).first<ImageStatsRow>(),
+           COUNT(*) AS totalArticles,
+           COALESCE(SUM(sku_cnt), 0) AS totalSkus,
+           COALESCE(SUM(active_cnt), 0) AS activeSkus,
+           COALESCE(SUM(flagged_cnt), 0) AS flaggedCount,
+           COALESCE(SUM(CASE WHEN status = 'missing' THEN 1 ELSE 0 END), 0) AS missingImagesCount,
+           COALESCE(SUM(CASE WHEN status = 'uncertain' THEN 1 ELSE 0 END), 0) AS uncertainImagesCount,
+           COALESCE(SUM(CASE WHEN status = 'universal' THEN 1 ELSE 0 END), 0) AS universalImagesCount,
+           COALESCE(SUM(CASE WHEN status = 'verified' THEN 1 ELSE 0 END), 0) AS verifiedImagesCount
+         FROM (
+           SELECT
+             parent_sku,
+             COUNT(*) AS sku_cnt,
+             SUM(CASE WHEN aktiven = 1 THEN 1 ELSE 0 END) AS active_cnt,
+             SUM(CASE WHEN data_flag IS NOT NULL AND TRIM(data_flag) != '' THEN 1 ELSE 0 END) AS flagged_cnt,
+             MIN(image_status) AS status
+           FROM products
+           GROUP BY parent_sku
+         )`
+      ).first<CombinedProductStatsRow>(),
       context.env.DB.prepare(
         `SELECT
            COUNT(*) AS totalOrders,
@@ -64,10 +66,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         .catch(() => ({ totalQuotes: 0, newQuotes: 0 })),
     ]);
 
-    const missingImagesCount = Number(imageStats?.missingImagesCount ?? 0);
-    const uncertainImagesCount = Number(imageStats?.uncertainImagesCount ?? 0);
-    const universalImagesCount = Number(imageStats?.universalImagesCount ?? 0);
-    const verifiedImagesCount = Number(imageStats?.verifiedImagesCount ?? 0);
+    const missingImagesCount = Number(prodStats?.missingImagesCount ?? 0);
+    const uncertainImagesCount = Number(prodStats?.uncertainImagesCount ?? 0);
+    const universalImagesCount = Number(prodStats?.universalImagesCount ?? 0);
+    const verifiedImagesCount = Number(prodStats?.verifiedImagesCount ?? 0);
 
     return jsonResponse(
       {

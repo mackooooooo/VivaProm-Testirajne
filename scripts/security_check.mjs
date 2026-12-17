@@ -47,18 +47,28 @@ function escapeHtmlCheck(val) {
 async function run() {
   console.log(`Running Viva Prom security verification against ${BASE}\n`);
 
-  // 1. Security Headers
-  await check('1. Security headers (public/_headers & API)', async () => {
+  // 1. Security Headers (HTML + JSON API + HSTS/COOP/CSP)
+  await check('1. Security headers (public/_headers & API middleware)', async () => {
     const home = await req('/');
     assert.equal(home.status, 200);
     assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(home.headers.get('x-frame-options'), 'DENY');
     assert.equal(home.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.equal(home.headers.get('cross-origin-opener-policy'), 'same-origin');
+    assert.equal(home.headers.get('x-permitted-cross-domain-policies'), 'none');
+    assert.ok((home.headers.get('strict-transport-security') || '').includes('max-age=31536000'));
     assert.ok((home.headers.get('permissions-policy') || '').includes('camera=()'));
     const csp = home.headers.get('content-security-policy') || '';
     assert.ok(csp.includes("script-src 'self'"), `Missing script-src 'self' in CSP: ${csp}`);
     assert.ok(csp.includes("object-src 'none'"), `Missing object-src 'none' in CSP: ${csp}`);
-    return 'All 5 headers + strict CSP verified';
+    assert.ok(csp.includes('upgrade-insecure-requests'), `Missing upgrade-insecure-requests in CSP: ${csp}`);
+
+    const apiRes = await req('/api/categories');
+    assert.equal(apiRes.status, 200);
+    assert.equal(apiRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(apiRes.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.ok((apiRes.headers.get('content-security-policy') || '').includes("default-src 'none'"));
+    return 'All HTML & API security headers (HSTS, COOP, CORP, CSP, nosniff, DENY) verified';
   });
 
   // 2. IDOR — no public order read endpoint
@@ -430,13 +440,156 @@ async function run() {
     assert.equal(servedRes.status, 200, `Expected served image 200, got ${servedRes.status}`);
     assert.equal(servedRes.headers.get('content-type'), 'image/webp');
     assert.equal(servedRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.ok((servedRes.headers.get('content-security-policy') || '').includes('sandbox'));
     const servedBuf = new Uint8Array(await servedRes.arrayBuffer());
     assert.equal(servedBuf[0], 0x52); // 'R'
     assert.equal(servedBuf[1], 0x49); // 'I'
     assert.equal(servedBuf[2], 0x46); // 'F'
     assert.equal(servedBuf[3], 0x46); // 'F'
 
-    return 'Fake HTML/SVG/traversal/quote-spoof -> all 400; real WebP -> 200 stored & served cleanly';
+    return 'Fake HTML/SVG/traversal/quote-spoof -> all 400; real WebP -> 200 stored & served with sandbox CSP';
+  });
+
+  // 15. Cross-Origin CSRF & Sec-Fetch-Site Guard on Mutations
+  await check('15. Cross-origin CSRF & Sec-Fetch-Site: cross-site blocked (403)', async () => {
+    const evilOrder = await req('/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil-attacker.example',
+      },
+      body: JSON.stringify({ items: [] }),
+    });
+    assert.equal(evilOrder.status, 403, `Evil Origin on /api/orders expected 403, got ${evilOrder.status}`);
+
+    const evilLogin = await req('/api/admin/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://phishing.example',
+      },
+      body: JSON.stringify({ password: ADMIN_PASS }),
+    });
+    assert.equal(evilLogin.status, 403, `Evil Origin on /api/admin/login expected 403, got ${evilLogin.status}`);
+
+    const crossSiteFetch = await req('/api/quotes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify({ customer_name: 'X' }),
+    });
+    assert.equal(crossSiteFetch.status, 403, `Sec-Fetch-Site cross-site expected 403, got ${crossSiteFetch.status}`);
+
+    const optsRes = await req('/api/orders', { method: 'OPTIONS' });
+    assert.equal(optsRes.status, 204);
+    assert.equal(optsRes.headers.get('access-control-allow-origin'), null);
+    return 'Evil Origin & cross-site POSTs -> 403; OPTIONS -> 204 without wildcard CORS';
+  });
+
+  // 16. Protocol & Input Abuse: Oversized URLs, Null Bytes, Unbounded Admin PATCH, Extreme Prices
+  await check('16. Oversized URL (414), NUL byte (400), oversized admin PATCH (413), extreme price/length (400)', async () => {
+    const longUrl = await req(`/api/products?q=${'A'.repeat(2200)}`);
+    assert.equal(longUrl.status, 414, `Oversized URL expected 414, got ${longUrl.status}`);
+
+    const nulReq = await req('/api/products?q=abc%00def');
+    assert.equal(nulReq.status, 400, `NUL byte URL expected 400, got ${nulReq.status}`);
+
+    const bigPatchOrder = await req('/api/admin/orders/1', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ status: 'A'.repeat(12 * 1024) }),
+    });
+    assert.equal(bigPatchOrder.status, 413, `Oversized order PATCH expected 413, got ${bigPatchOrder.status}`);
+
+    const bigPatchQuote = await req('/api/admin/quotes/1', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ status: 'A'.repeat(12 * 1024) }),
+    });
+    assert.equal(bigPatchQuote.status, 413, `Oversized quote PATCH expected 413, got ${bigPatchQuote.status}`);
+
+    const extremeProd = await req('/api/admin/products', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        sifra: 'EXT-1',
+        naziv_mk: 'A'.repeat(400),
+        prodcenad: 1e15,
+        kategorija: 'Алати и машини',
+        podkategorija: 'Клешти',
+        pod_podkategorija: 'Комбинирани, шпицангли и цвицангли',
+      }),
+    });
+    assert.equal(extremeProd.status, 400, `Extreme admin product expected 400, got ${extremeProd.status}`);
+    return 'Long URL -> 414; NUL byte -> 400; >8KB admin PATCH -> 413; extreme fields -> 400';
+  });
+
+  // 17. Quote Photo Anti-Enumeration & Uniform 401
+  await check('17. Quote photo IDOR / ID enumeration blocked with uniform 401', async () => {
+    const noRef = await req('/api/quotes/photo/999999');
+    assert.equal(noRef.status, 401);
+    const badFmt = await req('/api/quotes/photo/999999?ref=wrong');
+    assert.equal(badFmt.status, 401);
+    const wrongRef = await req('/api/quotes/photo/999999?ref=PN-20261217-ABCD1234', {
+      headers: { 'CF-Connecting-IP': '198.51.100.81' },
+    });
+    assert.equal(wrongRef.status, 401);
+    return 'Missing/invalid/wrong ref -> uniform 401 (zero ID existence leak)';
+  });
+
+  // 18. Mobile-Friendly Admin Login (trailing space) + Server-Side Logout Token Revocation
+  await check('18. Mobile trailing-space login + strict case + server-side logout token revocation', async () => {
+    const wrongCase = await req('/api/admin/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '198.51.100.82',
+      },
+      body: JSON.stringify({ password: ADMIN_PASS.toUpperCase() }),
+    });
+    assert.equal(wrongCase.status, 401, 'Uppercase wrong password must still be 401');
+
+    const mobileSpaceLogin = await req('/api/admin/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '198.51.100.83',
+      },
+      body: JSON.stringify({ password: `${ADMIN_PASS} ` }),
+    });
+    assert.equal(mobileSpaceLogin.status, 200, 'Trailing mobile keyboard space should succeed');
+    const sessionToken = mobileSpaceLogin.json.token;
+
+    // Verify token works before logout
+    const beforeLogout = await req('/api/admin/stats', {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    assert.equal(beforeLogout.status, 200);
+
+    // Revoke session server-side via POST /api/admin/logout
+    const logoutRes = await req('/api/admin/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    assert.equal(logoutRes.status, 200);
+
+    // Reusing the revoked token MUST immediately return 401!
+    const afterLogout = await req('/api/admin/stats', {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    assert.equal(afterLogout.status, 401, `Revoked token expected 401, got ${afterLogout.status}`);
+    return 'Case-sensitive check enforced; trailing space accepted; logout immediately revokes token (401 on reuse)';
   });
 
   // 11. Brute-Force Login Lockout (5 fails -> 6th returns 429)

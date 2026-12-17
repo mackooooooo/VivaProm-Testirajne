@@ -31,6 +31,7 @@ import {
 import {
   AdminAuthError,
   adminLogin,
+  adminLogout,
   createAdminProduct,
   deleteAdminOrder,
   deleteAdminProduct,
@@ -86,14 +87,43 @@ interface AdminDashboardProps {
   onNavigateStore: () => void;
 }
 
-export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
-  const [token, setToken] = useState<string>(() => {
-    try {
-      return window.localStorage.getItem(ADMIN_TOKEN_KEY) || '';
-    } catch {
+function readValidStoredAdminToken(): string {
+  try {
+    const stored = window.localStorage.getItem(ADMIN_TOKEN_KEY) || '';
+    if (!stored) return '';
+    const parts = stored.split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      window.localStorage.removeItem(ADMIN_TOKEN_KEY);
       return '';
     }
-  });
+    const padded = parts[0].replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (padded.length % 4)) % 4;
+    const payload = JSON.parse(atob(padded + '='.repeat(padLen))) as {
+      exp?: number;
+      sub?: string;
+    };
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      payload?.sub !== 'admin' ||
+      typeof payload?.exp !== 'number' ||
+      payload.exp <= nowSec
+    ) {
+      window.localStorage.removeItem(ADMIN_TOKEN_KEY);
+      return '';
+    }
+    return stored;
+  } catch {
+    try {
+      window.localStorage.removeItem(ADMIN_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+    return '';
+  }
+}
+
+export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
+  const [token, setToken] = useState<string>(readValidStoredAdminToken);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -160,7 +190,12 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
   const [deletingBusy, setDeletingBusy] = useState(false);
 
   const handleLogout = useCallback((reason?: string) => {
-    setToken('');
+    setToken((prevToken) => {
+      if (prevToken && !reason) {
+        void adminLogout(prevToken);
+      }
+      return '';
+    });
     setStats(null);
     setOrders([]);
     setQuotes([]);
@@ -554,6 +589,9 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                     type={showPassword ? 'text' : 'password'}
                     autoFocus
                     autoComplete="current-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Внесете лозинка..."

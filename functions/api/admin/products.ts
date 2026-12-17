@@ -1,4 +1,9 @@
-import { readBoundedJson } from '../_security';
+import {
+  getClientIp,
+  readBoundedJson,
+  recordAdminAuditLog,
+  stripControlChars,
+} from '../_security';
 import { recordProductOverride } from '../_shared/catalogFallback';
 import { generateAutoDescription } from '../_shared/description';
 import { buildSearchText, extractSearchTokens } from '../_shared/search';
@@ -177,10 +182,14 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
     const body = parsed.data;
 
-    const sifra = typeof body.sifra === 'string' ? body.sifra.trim() : '';
-    const naziv_mk = typeof body.naziv_mk === 'string' ? body.naziv_mk.trim() : '';
+    const sifra =
+      typeof body.sifra === 'string' ? stripControlChars(body.sifra).trim() : '';
+    const naziv_mk =
+      typeof body.naziv_mk === 'string' ? stripControlChars(body.naziv_mk).trim() : '';
     const naz_mat_original =
-      typeof body.naz_mat_original === 'string' ? body.naz_mat_original.trim() : '';
+      typeof body.naz_mat_original === 'string'
+        ? stripControlChars(body.naz_mat_original).trim()
+        : '';
     const rawPrice =
       body.prodcenad === '' ||
       body.prodcenad === undefined ||
@@ -189,21 +198,36 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         ? NaN
         : Number(body.prodcenad);
     const kategorija =
-      typeof body.kategorija === 'string' ? body.kategorija.trim() : '';
+      typeof body.kategorija === 'string'
+        ? stripControlChars(body.kategorija).trim()
+        : '';
     const podkategorija =
-      typeof body.podkategorija === 'string' ? body.podkategorija.trim() : '';
+      typeof body.podkategorija === 'string'
+        ? stripControlChars(body.podkategorija).trim()
+        : '';
     const pod_podkategorija =
       typeof body.pod_podkategorija === 'string'
-        ? body.pod_podkategorija.trim()
+        ? stripControlChars(body.pod_podkategorija).trim()
         : '';
     const aktiven = body.aktiven === 0 || body.aktiven === false || body.aktiven === '0' ? 0 : 1;
 
-    if (!sifra) return errorResponse('Внесете шифра.', 400);
-    if (!naziv_mk) return errorResponse('Внесете назив на артиклот.', 400);
-    if (!Number.isFinite(rawPrice) || rawPrice < 0) {
+    if (!sifra || sifra.length > 64) {
+      return errorResponse('Внесете валидна шифра (1–64 карактери).', 400);
+    }
+    if (!naziv_mk || naziv_mk.length > 240) {
+      return errorResponse('Внесете валиден назив на артиклот (1–240 карактери).', 400);
+    }
+    if (!Number.isFinite(rawPrice) || rawPrice < 0 || rawPrice > 100_000_000) {
       return errorResponse('Внесете валидна ненегативна цена во МКД.', 400);
     }
-    if (!kategorija || !podkategorija || !pod_podkategorija) {
+    if (
+      !kategorija ||
+      !podkategorija ||
+      !pod_podkategorija ||
+      kategorija.length > 160 ||
+      podkategorija.length > 160 ||
+      pod_podkategorija.length > 160
+    ) {
       return errorResponse(
         'Изберете главна категорија, поткатегорија и под-поткатегорија.',
         400
@@ -256,7 +280,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       pod_podkategorija,
     ]);
 
-    const rawOpis = typeof body.opis_mk === 'string' ? body.opis_mk.trim() : '';
+    const rawOpis =
+      typeof body.opis_mk === 'string'
+        ? stripControlChars(body.opis_mk).trim().slice(0, 2000)
+        : '';
     const opis_mk =
       rawOpis ||
       generateAutoDescription({
@@ -327,6 +354,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     if (product) {
       await recordProductOverride(context.env.DB, product);
+      await recordAdminAuditLog(
+        context.env.DB,
+        'product_create',
+        `product:${product.id}:${product.sifra}`,
+        getClientIp(context.request)
+      );
     }
 
     return jsonResponse({ ok: true, product }, 201, {

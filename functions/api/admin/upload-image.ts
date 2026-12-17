@@ -1,6 +1,8 @@
 import {
   detectVerifiedImageType,
+  getClientIp,
   isValidSlikaKod,
+  recordAdminAuditLog,
 } from '../_security';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 import { requireAdminAuth } from './_auth';
@@ -106,6 +108,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       ).replace(/\/+$/, '');
       const publicUrl = basePublic ? `${basePublic}/${key}` : `/api/images/${encodeURIComponent(slikaKod)}.webp?v=${updatedAt}`;
 
+      await recordAdminAuditLog(
+        context.env.DB,
+        'image_upload',
+        `r2:${slikaKod}`,
+        getClientIp(context.request)
+      );
+
       return jsonResponse(
         {
           ok: true,
@@ -152,6 +161,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       .catch(() => null);
 
     const apiUrl = `/api/images/${encodeURIComponent(slikaKod)}.webp?v=${updatedAt}`;
+
+    await recordAdminAuditLog(
+      context.env.DB,
+      'image_upload',
+      `d1:${slikaKod}`,
+      getClientIp(context.request)
+    );
 
     return jsonResponse(
       {

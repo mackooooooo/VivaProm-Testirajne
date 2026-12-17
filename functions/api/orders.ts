@@ -2,6 +2,7 @@ import {
   checkAndIncrementRateLimit,
   getClientIp,
   readBoundedJson,
+  stripControlChars,
 } from './_security';
 import {
   computePriceShardKey,
@@ -80,16 +81,29 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     // 3. Validate customer & order metadata strictly
     const customer_name =
-      typeof body.customer_name === 'string' ? body.customer_name.trim() : '';
+      typeof body.customer_name === 'string'
+        ? stripControlChars(body.customer_name).trim()
+        : '';
     const customer_email =
-      typeof body.customer_email === 'string' ? body.customer_email.trim() : '';
-    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
-    const address = typeof body.address === 'string' ? body.address.trim() : '';
-    const note = typeof body.note === 'string' ? body.note.trim() : '';
+      typeof body.customer_email === 'string'
+        ? stripControlChars(body.customer_email).trim()
+        : '';
+    const phone =
+      typeof body.phone === 'string' ? stripControlChars(body.phone).trim() : '';
+    const address =
+      typeof body.address === 'string'
+        ? stripControlChars(body.address).trim()
+        : '';
+    const note =
+      typeof body.note === 'string' ? stripControlChars(body.note).trim() : '';
     const company_name =
-      typeof body.company_name === 'string' ? body.company_name.trim() : '';
+      typeof body.company_name === 'string'
+        ? stripControlChars(body.company_name).trim()
+        : '';
     const company_tax_id =
-      typeof body.company_tax_id === 'string' ? body.company_tax_id.trim() : '';
+      typeof body.company_tax_id === 'string'
+        ? stripControlChars(body.company_tax_id).trim()
+        : '';
 
     if (customer_name.length < 2 || customer_name.length > 120) {
       return errorResponse('Внесете ваше име и презиме (2–120 карактери).', 400);

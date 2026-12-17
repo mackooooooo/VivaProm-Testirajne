@@ -45,8 +45,24 @@ function formatSkopjeDateTime(now: Date = new Date()): string {
   }
 }
 
-function getSafePublicSiteUrl(siteUrl?: string): string {
+function sanitizeHeaderField(value: string): string {
+  return String(value ?? '').replace(/[\r\n\x00-\x1F\x7F]+/g, ' ').trim();
+}
+
+function getSafeHttpOrigin(siteUrl?: string): string {
   const clean = (siteUrl || '').trim().replace(/\/+$/, '');
+  if (!clean) return '';
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return clean;
+  } catch {
+    return '';
+  }
+}
+
+function getSafePublicSiteUrl(siteUrl?: string): string {
+  const clean = getSafeHttpOrigin(siteUrl);
   if (!clean) return '';
   const lower = clean.toLowerCase();
   // Avoid linking localhost or *.pages.dev in outbound customer emails (triggers Gmail phishing filters).
@@ -113,7 +129,7 @@ export function buildOrderTelegramHtml(
   lines.push(``);
   lines.push(`💰 <b>ВКУПНО: ${escapeHtml(totalText)}</b>`);
 
-  const cleanSite = (siteUrl || '').trim().replace(/\/+$/, '');
+  const cleanSite = getSafeHttpOrigin(siteUrl);
   if (cleanSite) {
     lines.push(`🔗 <a href="${escapeHtml(`${cleanSite}/admin`)}">Отвори во Админ Панел</a>`);
   }
@@ -314,11 +330,13 @@ async function sendViaGmailWebhook(
     return false;
   }
 
+  const safeTo = sanitizeHeaderField(toEmail);
+  const safeSubject = sanitizeHeaderField(subject);
   const payload = JSON.stringify({
     secret: webhookSecret,
-    to: toEmail,
+    to: safeTo,
     fromName: 'ВИВА ПРОМ',
-    subject,
+    subject: safeSubject,
     html,
     text,
   });
@@ -330,6 +348,7 @@ async function sendViaGmailWebhook(
         headers: { 'Content-Type': 'application/json' },
         redirect: 'follow',
         body: payload,
+        signal: AbortSignal.timeout(10_000),
       });
 
       if (!res.ok) {
@@ -374,7 +393,9 @@ async function sendViaResend(
     return false;
   }
 
-  const from = env.EMAIL_FROM?.trim() || 'ВИВА ПРОМ <onboarding@resend.dev>';
+  const from = sanitizeHeaderField(
+    env.EMAIL_FROM?.trim() || 'ВИВА ПРОМ <onboarding@resend.dev>'
+  );
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -383,11 +404,12 @@ async function sendViaResend(
     },
     body: JSON.stringify({
       from,
-      to: [toEmail],
-      subject,
+      to: [sanitizeHeaderField(toEmail)],
+      subject: sanitizeHeaderField(subject),
       html,
       text,
     }),
+    signal: AbortSignal.timeout(10_000),
   });
 
   if (!res.ok) {
@@ -446,6 +468,7 @@ async function sendOwnerOrderTelegram(
         parse_mode: 'HTML',
         disable_web_page_preview: true,
       }),
+      signal: AbortSignal.timeout(10_000),
     }
   );
 
@@ -515,7 +538,7 @@ export async function dispatchQuoteNotifications(
     lines.push(`<b>Материјали:</b>\n${escapeHtml(params.materials_list)}`);
   }
 
-  const cleanSite = (env.SITE_URL || '').trim().replace(/\/+$/, '');
+  const cleanSite = getSafeHttpOrigin(env.SITE_URL);
   if (cleanSite) {
     lines.push(``);
     lines.push(`🔗 <a href="${escapeHtml(`${cleanSite}/admin`)}">Отвори во Админ Панел</a>`);
@@ -532,6 +555,7 @@ export async function dispatchQuoteNotifications(
         parse_mode: 'HTML',
         disable_web_page_preview: true,
       }),
+      signal: AbortSignal.timeout(10_000),
     }
   ).catch(() => null);
 }

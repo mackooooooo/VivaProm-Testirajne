@@ -219,6 +219,18 @@ export async function adminLogin(
   return parseJsonOrThrow<{ ok: true; token: string }>(res);
 }
 
+export async function adminLogout(token: string): Promise<void> {
+  if (!token) return;
+  try {
+    await fetch('/api/admin/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // Non-fatal: client still clears token locally
+  }
+}
+
 export async function fetchAdminStats(token: string): Promise<AdminStatsResponse> {
   const res = await fetch('/api/admin/stats', {
     headers: { Authorization: `Bearer ${token}` },

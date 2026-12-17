@@ -12,7 +12,16 @@ export const SECURITY_RESPONSE_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Permitted-Cross-Domain-Policies': 'none',
+  'Cross-Origin-Opener-Policy': 'same-origin',
 };
+
+/**
+ * Strips NUL bytes and non-printable ASCII control characters (preserving tabs/newlines).
+ */
+export function stripControlChars(value: string): string {
+  return String(value ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+}
 
 /**
  * Escapes HTML special characters so user-supplied values can never inject
@@ -27,16 +36,50 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+function sanitizeIpToken(raw: string): string {
+  const cleaned = raw.trim().replace(/[^0-9a-fA-F:.]/g, '').slice(0, 64);
+  return cleaned.length >= 3 ? cleaned : '';
+}
+
 /**
- * Extracts caller IP from Cloudflare header (`CF-Connecting-IP`), falling back
- * cleanly to `'local'` in local Wrangler dev.
+ * Extracts caller IP strictly from Cloudflare's edge-verified `CF-Connecting-IP` header.
+ * Ignores client-spoofable `X-Forwarded-For` on production domains.
  */
 export function getClientIp(request: Request): string {
-  const cfIp = request.headers.get('CF-Connecting-IP')?.trim();
-  if (cfIp) return cfIp.slice(0, 64);
-  const xff = request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim();
-  if (xff) return xff.slice(0, 64);
+  const cfIp = sanitizeIpToken(request.headers.get('CF-Connecting-IP') || '');
+  if (cfIp) return cfIp;
+
+  try {
+    const host = new URL(request.url).hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') {
+      const xff = sanitizeIpToken(
+        (request.headers.get('X-Forwarded-For') || '').split(',')[0] || ''
+      );
+      if (xff) return xff;
+    }
+  } catch {
+    // ignore URL parse errors
+  }
+
   return 'local';
+}
+
+/**
+ * Records a security-relevant admin event in `admin_audit_log` (non-fatal).
+ */
+export async function recordAdminAuditLog(
+  db: D1Database,
+  action: string,
+  target: string,
+  ip: string
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO admin_audit_log (action, target, ip) VALUES (?, ?, ?)`
+    )
+    .bind(action.slice(0, 64), target.slice(0, 160), ip.slice(0, 64))
+    .run()
+    .catch(() => null);
 }
 
 /**

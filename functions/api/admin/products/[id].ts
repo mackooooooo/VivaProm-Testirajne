@@ -1,4 +1,9 @@
-import { readBoundedJson } from '../../_security';
+import {
+  getClientIp,
+  readBoundedJson,
+  recordAdminAuditLog,
+  stripControlChars,
+} from '../../_security';
 import {
   recordProductDeleted,
   recordProductOverride,
@@ -41,25 +46,30 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
         typeof body.prodcenad === 'boolean'
           ? NaN
           : Number(body.prodcenad);
-      if (!Number.isFinite(price) || price < 0) {
-        return errorResponse('Цената мора да биде ненегативен број.', 400);
+      if (!Number.isFinite(price) || price < 0 || price > 100_000_000) {
+        return errorResponse('Цената мора да биде валиден ненегативен број.', 400);
       }
       updates.push('prodcenad = ?');
       bindings.push(price);
     }
 
     if (body.naziv_mk !== undefined) {
-      const name = typeof body.naziv_mk === 'string' ? body.naziv_mk.trim() : '';
-      if (!name) return errorResponse('Називот не може да биде празен.', 400);
+      const name =
+        typeof body.naziv_mk === 'string' ? stripControlChars(body.naziv_mk).trim() : '';
+      if (!name || name.length > 240) {
+        return errorResponse('Називот мора да има 1–240 карактери.', 400);
+      }
       updates.push('naziv_mk = ?');
       bindings.push(name);
     }
 
     if (body.parent_naziv !== undefined) {
       const pName =
-        typeof body.parent_naziv === 'string' ? body.parent_naziv.trim() : '';
-      if (!pName) {
-        return errorResponse('Основниот назив не може да биде празен.', 400);
+        typeof body.parent_naziv === 'string'
+          ? stripControlChars(body.parent_naziv).trim()
+          : '';
+      if (!pName || pName.length > 240) {
+        return errorResponse('Основниот назив мора да има 1–240 карактери.', 400);
       }
       updates.push('parent_naziv = ?');
       bindings.push(pName);
@@ -102,15 +112,20 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     }
 
     if (body.sifra !== undefined) {
-      const sifra = typeof body.sifra === 'string' ? body.sifra.trim() : '';
-      if (!sifra) return errorResponse('Шифрата не може да биде празна.', 400);
+      const sifra =
+        typeof body.sifra === 'string' ? stripControlChars(body.sifra).trim() : '';
+      if (!sifra || sifra.length > 64) {
+        return errorResponse('Шифрата мора да има 1–64 карактери.', 400);
+      }
       updates.push('sifra = ?');
       bindings.push(sifra);
     }
 
     if (body.varijanta_tip !== undefined) {
       const vTip =
-        typeof body.varijanta_tip === 'string' ? body.varijanta_tip.trim() : '';
+        typeof body.varijanta_tip === 'string'
+          ? stripControlChars(body.varijanta_tip).trim().slice(0, 80)
+          : '';
       updates.push('varijanta_tip = ?');
       bindings.push(vTip);
     }
@@ -118,20 +133,26 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     if (body.varijanta_vrednost !== undefined) {
       const vVal =
         typeof body.varijanta_vrednost === 'string'
-          ? body.varijanta_vrednost.trim()
+          ? stripControlChars(body.varijanta_vrednost).trim().slice(0, 120)
           : '';
       updates.push('varijanta_vrednost = ?');
       bindings.push(vVal);
     }
 
     if (body.data_flag !== undefined) {
-      const flag = typeof body.data_flag === 'string' ? body.data_flag.trim() : '';
+      const flag =
+        typeof body.data_flag === 'string'
+          ? stripControlChars(body.data_flag).trim().slice(0, 160)
+          : '';
       updates.push('data_flag = ?');
       bindings.push(flag);
     }
 
     if (body.opis_mk !== undefined) {
-      const opis = typeof body.opis_mk === 'string' ? body.opis_mk.trim() : '';
+      const opis =
+        typeof body.opis_mk === 'string'
+          ? stripControlChars(body.opis_mk).trim().slice(0, 2000)
+          : '';
       updates.push('opis_mk = ?');
       bindings.push(opis);
     }
@@ -180,6 +201,12 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
         .bind(nextSearch, id)
         .run();
       await recordProductOverride(context.env.DB, product);
+      await recordAdminAuditLog(
+        context.env.DB,
+        'product_update',
+        `product:${id}:${product.sifra}`,
+        getClientIp(context.request)
+      );
     }
 
     return jsonResponse({ ok: true, product }, 200, {
@@ -215,6 +242,12 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
       .bind(id)
       .run();
     await recordProductDeleted(context.env.DB, id);
+    await recordAdminAuditLog(
+      context.env.DB,
+      'product_delete',
+      `product:${id}:${existing.slika_kod}`,
+      getClientIp(context.request)
+    );
 
     // Recalculate broj_varijanti / ima_varijanti for any remaining siblings sharing parent_sku
     if (existing.parent_sku) {

@@ -1,4 +1,9 @@
 import {
+  getClientIp,
+  readBoundedJson,
+  recordAdminAuditLog,
+} from '../../_security';
+import {
   ALLOWED_ORDER_STATUSES,
   errorResponse,
   jsonResponse,
@@ -17,10 +22,15 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       return errorResponse('Невалиден ID на нарачка.', 400);
     }
 
-    const body = (await context.request.json().catch(() => null)) as {
-      status?: unknown;
-    } | null;
-    const status = typeof body?.status === 'string' ? body.status.trim() : '';
+    const parsed = await readBoundedJson<{ status?: unknown }>(
+      context.request,
+      8 * 1024
+    );
+    if (!parsed.ok) {
+      return errorResponse(parsed.error, parsed.status);
+    }
+    const status =
+      typeof parsed.data.status === 'string' ? parsed.data.status.trim() : '';
 
     if (!(ALLOWED_ORDER_STATUSES as readonly string[]).includes(status)) {
       return errorResponse(
@@ -45,6 +55,13 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     )
       .bind(id)
       .first<OrderRow>();
+
+    await recordAdminAuditLog(
+      context.env.DB,
+      'order_status_update',
+      `order:${id}->${status}`,
+      getClientIp(context.request)
+    );
 
     return jsonResponse({ ok: true, order }, 200, {
       'Cache-Control': 'no-store',
@@ -72,6 +89,13 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
     if ((res.meta?.changes ?? 0) === 0) {
       return errorResponse('Нарачката не е пронајдена.', 404);
     }
+
+    await recordAdminAuditLog(
+      context.env.DB,
+      'order_delete',
+      `order:${id}`,
+      getClientIp(context.request)
+    );
 
     return jsonResponse({ ok: true, deletedId: id }, 200, {
       'Cache-Control': 'no-store',

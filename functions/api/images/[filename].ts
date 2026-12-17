@@ -1,7 +1,12 @@
 import {
+  detectVerifiedImageType,
   isSafePublicImageFilename,
   SECURITY_RESPONSE_HEADERS,
 } from '../_security';
+import {
+  getEdgeCachedResponse,
+  putEdgeCachedResponse,
+} from '../_shared/catalogFallback';
 import { errorResponse, type Env } from '../_shared/types';
 
 const ALLOWED_SERVE_MIMES = new Set(['image/webp', 'image/png', 'image/jpeg']);
@@ -33,6 +38,9 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       return errorResponse('Невалидно име на слика.', 400);
     }
 
+    const cached = await getEdgeCachedResponse(context.request);
+    if (cached) return cached;
+
     // 1. Try R2 bucket if configured
     if (context.env.IMAGES) {
       const obj = await context.env.IMAGES.get(rawName);
@@ -43,9 +51,13 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         if (!ALLOWED_SERVE_MIMES.has(ct)) {
           headers.set('Content-Type', 'image/webp');
         }
+        headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
+        headers.set('Content-Disposition', 'inline');
         headers.set('Cache-Control', 'public, max-age=3600, must-revalidate');
         headers.set('ETag', obj.httpEtag);
-        return new Response(obj.body, { status: 200, headers });
+        const res = new Response(obj.body, { status: 200, headers });
+        putEdgeCachedResponse(context, context.request, res);
+        return res;
       }
     }
 
@@ -84,18 +96,30 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       });
     }
 
-    const ct = (row.content_type || '').toLowerCase();
-    const safeContentType = ALLOWED_SERVE_MIMES.has(ct) ? ct : 'image/webp';
+    const verifiedMime = detectVerifiedImageType(bytes);
+    if (!verifiedMime) {
+      return new Response('Not found', {
+        status: 404,
+        headers: SECURITY_RESPONSE_HEADERS,
+      });
+    }
 
-    return new Response(bytes, {
+    const ct = (row.content_type || '').toLowerCase();
+    const safeContentType = ALLOWED_SERVE_MIMES.has(ct) ? ct : verifiedMime;
+
+    const response = new Response(bytes, {
       status: 200,
       headers: {
         ...SECURITY_RESPONSE_HEADERS,
         'Content-Type': safeContentType,
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Content-Disposition': 'inline',
         'Cache-Control': 'public, max-age=3600, must-revalidate',
         ETag: etag,
       },
     });
+    putEdgeCachedResponse(context, context.request, response);
+    return response;
   } catch (err) {
     console.error('GET /api/images/[filename] error:', err);
     return new Response('Not found', {
