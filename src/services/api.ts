@@ -247,6 +247,10 @@ export async function adminLogout(token: string): Promise<void> {
 export async function fetchAdminStats(token: string): Promise<AdminStatsResponse> {
   if (!token) throw new AdminAuthError('Потребна е најава.', 401);
 
+  const throwUnauthorized = (msg: string): never => {
+    throw new AdminAuthError(msg, 401);
+  };
+
   const [ordersRes, prodStats] = await Promise.all([
     fetch('/api/admin/stats?orders_only=1', {
       headers: { Authorization: `Bearer ${token}` },
@@ -259,7 +263,7 @@ export async function fetchAdminStats(token: string): Promise<AdminStatsResponse
         newQuotes: number;
       }>(res, true)
     ),
-    queryAdminProductStats(),
+    queryAdminProductStats(token, throwUnauthorized),
   ]);
 
   return {
@@ -331,12 +335,14 @@ export async function fetchAdminProducts(
   }
 ): Promise<AdminProductsResponse> {
   if (!token) throw new AdminAuthError('Потребна е најава.', 401);
-  return queryAdminProducts(params);
+  return queryAdminProducts(token, params, (msg) => {
+    throw new AdminAuthError(msg, 401);
+  });
 }
 
 export async function updateAdminProduct(
   token: string,
-  productId: number,
+  productId: number | string,
   patch: Partial<
     Pick<
       Product,
@@ -353,9 +359,9 @@ export async function updateAdminProduct(
       | 'data_flag'
       | 'opis_mk'
     >
-  >
-): Promise<{ ok: true; product: Product }> {
-  const res = await fetch(`/api/admin/products/${productId}`, {
+  > & { activate_all_variants?: boolean }
+): Promise<{ ok: true; product: Product; activatedVariantsCount?: number }> {
+  const res = await fetch(`/api/admin/products/${encodeURIComponent(String(productId))}`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
@@ -363,7 +369,11 @@ export async function updateAdminProduct(
     },
     body: JSON.stringify(patch),
   });
-  const data = await parseJsonOrThrow<{ ok: true; product: Product }>(res, true);
+  const data = await parseJsonOrThrow<{
+    ok: true;
+    product: Product;
+    activatedVariantsCount?: number;
+  }>(res, true);
   invalidateCatalogCache();
   invalidateAdminCatalogCache();
   return data;
@@ -529,7 +539,9 @@ export async function fetchAdminImageReview(
   }
 ): Promise<ImageReviewResponse> {
   if (!token) throw new AdminAuthError('Потребна е најава.', 401);
-  return queryAdminImageReview(params);
+  return queryAdminImageReview(token, params, (msg) => {
+    throw new AdminAuthError(msg, 401);
+  });
 }
 
 export async function updateAdminImageStatus(

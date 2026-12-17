@@ -1,118 +1,84 @@
 import {
-  getEdgeCachedResponse,
-  putEdgeCachedResponse,
-} from '../_shared/catalogFallback';
+  buildPublicShardGroups,
+  getShardId,
+  hasCatalogStore,
+  readCatalogJson,
+  resolveShardForIdentifier,
+  type ShardSkuRecord,
+} from '../_r2Catalog';
 import {
   errorResponse,
   jsonResponse,
-  sortVariantsNaturally,
   type Env,
-  type GroupedProduct,
-  type ProductRow,
-  type ProductVariant,
 } from '../_shared/types';
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
-  const cached = await getEdgeCachedResponse(context.request);
-  if (cached) return cached;
-
   try {
     const rawParam = decodeURIComponent(String(context.params.parent_sku || '')).trim();
-    if (!rawParam) {
+    if (!rawParam || rawParam.length > 120) {
       return errorResponse('Невалиден parent_sku параметар.', 400);
     }
 
-    let rowsRes = await context.env.DB.prepare(
-      `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
-              varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
-              naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-              pod_podkategorija, data_flag, aktiven, opis_mk,
-              COALESCE((SELECT pi.updated_at FROM product_images pi WHERE pi.slika_kod = products.slika_kod), '') AS custom_image_at
-       FROM products
-       WHERE aktiven = 1 AND parent_sku = ?`
-    )
-      .bind(rawParam)
-      .all<ProductRow>();
+    if (!hasCatalogStore(context.env)) {
+      return errorResponse('Складиштето за каталог не е поврзано.', 503);
+    }
 
-    let rows = rowsRes.results ?? [];
+    // 1. Direct O(1) shard read by parent_sku hash
+    const directShardId = getShardId(rawParam);
+    const directRes = await readCatalogJson<ShardSkuRecord[]>(
+      context.env,
+      `shards/${directShardId}.json`
+    );
 
-    // Fallback: if someone passed a variant sifra instead of parent_sku, resolve its parent
-    if (rows.length === 0) {
-      const bySifra = await context.env.DB.prepare(
-        'SELECT parent_sku FROM products WHERE aktiven = 1 AND sifra = ? LIMIT 1'
-      )
-        .bind(rawParam)
-        .first<{ parent_sku: string }>();
+    let matchedRows: ShardSkuRecord[] = [];
+    if (directRes?.data) {
+      matchedRows = directRes.data.filter(
+        (r) => Number(r.aktiven) === 1 && r.parent_sku === rawParam
+      );
+    }
 
-      if (bySifra?.parent_sku) {
-        rowsRes = await context.env.DB.prepare(
-          `SELECT id, parent_sku, parent_naziv, ima_varijanti, broj_varijanti,
-                  varijanta_tip, varijanta_vrednost, sifra, slika_kod, image_filename,
-                  naziv_mk, naz_mat_original, prodcenad, kategorija, podkategorija,
-                  pod_podkategorija, data_flag, aktiven, opis_mk,
-                  COALESCE((SELECT pi.updated_at FROM product_images pi WHERE pi.slika_kod = products.slika_kod), '') AS custom_image_at
-           FROM products
-           WHERE aktiven = 1 AND parent_sku = ?`
-        )
-          .bind(bySifra.parent_sku)
-          .all<ProductRow>();
-        rows = rowsRes.results ?? [];
+    // 2. Fallback: caller passed a variant `sifra` or `slika_kod` -> resolve via O(1) sifra_index
+    if (matchedRows.length === 0) {
+      const resolved = await resolveShardForIdentifier(context.env, rawParam);
+      if (resolved) {
+        const rows =
+          resolved.shardId === directShardId && directRes?.data
+            ? directRes.data
+            : (
+                await readCatalogJson<ShardSkuRecord[]>(
+                  context.env,
+                  `shards/${resolved.shardId}.json`
+                )
+              )?.data ?? [];
+
+        const hit = rows.find(
+          (r) =>
+            Number(r.aktiven) === 1 &&
+            (r.sifra === rawParam ||
+              r.slika_kod === rawParam ||
+              r.parent_sku === rawParam)
+        );
+        if (hit) {
+          matchedRows = rows.filter(
+            (r) => Number(r.aktiven) === 1 && r.parent_sku === hit.parent_sku
+          );
+        }
       }
     }
 
-    if (rows.length === 0) {
+    if (matchedRows.length === 0) {
       return errorResponse('Артиклот не е пронајден.', 404);
     }
 
-    const first = rows.reduce((minRow, r) => (r.id < minRow.id ? r : minRow), rows[0]);
-    const variants: ProductVariant[] = sortVariantsNaturally(
-      rows.map((r) => ({
-        id: r.id,
-        sifra: r.sifra,
-        slika_kod: r.slika_kod,
-        image_filename: r.image_filename,
-        varijanta_vrednost: r.varijanta_vrednost || '',
-        naziv_mk: r.naziv_mk,
-        prodcenad: Number(r.prodcenad) || 0,
-        opis_mk: r.opis_mk || '',
-        ...(r.custom_image_at ? { custom_image_at: r.custom_image_at } : {}),
-      }))
-    );
+    const groups = buildPublicShardGroups(matchedRows);
+    const product = groups[0];
+    if (!product) {
+      return errorResponse('Артиклот не е пронајден.', 404);
+    }
 
-    const posPrices = variants.map((v) => v.prodcenad).filter((p) => p > 0);
-    const allPrices = variants.map((v) => v.prodcenad);
-    const minPrice =
-      posPrices.length > 0
-        ? Math.min(...posPrices)
-        : allPrices.length > 0
-          ? Math.min(...allPrices)
-          : 0;
-    const maxPrice = allPrices.length > 0 ? Math.max(...allPrices) : 0;
-
-    const product: GroupedProduct = {
-      parent_sku: first.parent_sku,
-      parent_naziv: first.parent_naziv,
-      ima_varijanti: variants.length > 1 ? 1 : 0,
-      broj_varijanti: variants.length,
-      varijanta_tip: first.varijanta_tip || '',
-      min_price: minPrice,
-      max_price: maxPrice,
-      default_sifra: variants[0]?.sifra ?? first.sifra,
-      default_slika_kod: variants[0]?.slika_kod ?? first.slika_kod,
-      primary_slika_kod: first.slika_kod,
-      ...(first.custom_image_at ? { primary_custom_image_at: first.custom_image_at } : {}),
-      kategorija: first.kategorija,
-      podkategorija: first.podkategorija,
-      pod_podkategorija: first.pod_podkategorija,
-      opis_mk: variants[0]?.opis_mk || first.opis_mk || '',
-      variants,
-    };
-
-    const response = jsonResponse({ ok: true, product }, 200, {
-      'Cache-Control': 'public, max-age=60, s-maxage=300',
+    return jsonResponse({ ok: true, product }, 200, {
+      'Cache-Control': 'no-store, max-age=0',
     });
-    putEdgeCachedResponse(context, context.request, response);
-    return response;
   } catch (err) {
     console.error('GET /api/products/:parent_sku error:', err);
     return errorResponse('Грешка при вчитување на артиклот.', 500);

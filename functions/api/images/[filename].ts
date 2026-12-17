@@ -3,6 +3,7 @@ import {
   isSafePublicImageFilename,
   SECURITY_RESPONSE_HEADERS,
 } from '../_security';
+import { getUploadedProductImage } from '../_r2Catalog';
 import {
   getEdgeCachedResponse,
   putEdgeCachedResponse,
@@ -39,13 +40,12 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     }
 
     const url = new URL(context.request.url);
-    const hasVersion = Boolean(url.searchParams.get('v'));
-    // Versioned URLs (?v=<timestamp>) are content-addressed per upload -> safe to cache for 1 year
+    const versionParam = url.searchParams.get('v');
+    const hasVersion = Boolean(versionParam);
     const cacheControl = hasVersion
       ? 'public, max-age=31536000, immutable'
       : 'public, max-age=3600, must-revalidate';
 
-    // Strip any transient retry parameter (?r=1) from edge cache key so retries hit the same cache entry
     const canonicalUrl = new URL(context.request.url);
     canonicalUrl.searchParams.delete('r');
     const cacheKeyRequest = new Request(canonicalUrl.toString(), { method: 'GET' });
@@ -53,28 +53,33 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     const cached = await getEdgeCachedResponse(cacheKeyRequest);
     if (cached) return cached;
 
-    // 1. Try R2 bucket if configured
-    if (context.env.IMAGES) {
-      const obj = await context.env.IMAGES.get(rawName);
-      if (obj) {
-        const headers = new Headers(SECURITY_RESPONSE_HEADERS);
-        obj.writeHttpMetadata(headers);
-        const ct = (headers.get('Content-Type') || '').toLowerCase();
-        if (!ALLOWED_SERVE_MIMES.has(ct)) {
-          headers.set('Content-Type', 'image/webp');
-        }
-        headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
-        headers.set('Content-Disposition', 'inline');
-        headers.set('Cache-Control', cacheControl);
-        headers.set('ETag', obj.httpEtag);
-        const res = new Response(obj.body, { status: 200, headers });
-        putEdgeCachedResponse(context, cacheKeyRequest, res);
-        return res;
-      }
+    const slikaKod = rawName.slice(0, -5); // strip validated ".webp"
+
+    // 1. Primary: R2 `IMAGES` or KV `DATA_KV` (0 D1 reads!)
+    const uploaded = await getUploadedProductImage(
+      context.env,
+      slikaKod,
+      versionParam
+    );
+    if (uploaded) {
+      const ct = (uploaded.contentType || '').toLowerCase();
+      const safeCt = ALLOWED_SERVE_MIMES.has(ct) ? ct : 'image/webp';
+      const response = new Response(uploaded.body, {
+        status: 200,
+        headers: {
+          ...SECURITY_RESPONSE_HEADERS,
+          'Content-Type': safeCt,
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'Content-Disposition': 'inline',
+          'Cache-Control': cacheControl,
+          ETag: uploaded.etag,
+        },
+      });
+      putEdgeCachedResponse(context, cacheKeyRequest, response);
+      return response;
     }
 
-    // 2. Serve admin-uploaded image stored in D1 product_images table (with 1 automatic retry on transient D1 error)
-    const slikaKod = rawName.slice(0, -5); // strip validated ".webp"
+    // 2. Legacy D1 fallback ONLY if neither R2 nor KV had this image
     let row: StoredImageRow | null = null;
     try {
       row = await context.env.DB.prepare(
@@ -82,17 +87,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       )
         .bind(slikaKod)
         .first<StoredImageRow>();
-    } catch (firstErr) {
-      // Single brief retry for transient edge/D1 hiccup
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      row = await context.env.DB.prepare(
-        'SELECT content_type, image_data, updated_at FROM product_images WHERE slika_kod = ?'
-      )
-        .bind(slikaKod)
-        .first<StoredImageRow>()
-        .catch(() => {
-          throw firstErr;
-        });
+    } catch {
+      row = null;
     }
 
     if (!row || !row.image_data) {

@@ -4,6 +4,8 @@ import { getProductImageUrl } from '../services/api';
 interface ProductImageProps {
   slikaKod: string;
   fallbackSlikaKod?: string;
+  imgV?: number;
+  fallbackImgV?: number;
   customImageAt?: string;
   fallbackCustomImageAt?: string;
   sifra: string;
@@ -17,6 +19,8 @@ interface ProductImageProps {
 export function ProductImage({
   slikaKod,
   fallbackSlikaKod,
+  imgV,
+  fallbackImgV,
   customImageAt,
   fallbackCustomImageAt,
   sifra,
@@ -26,8 +30,19 @@ export function ProductImage({
   cacheBust,
   compact = false,
 }: ProductImageProps) {
+  const effectiveCustomVersion = cacheBust
+    ? String(cacheBust)
+    : imgV && imgV > 0
+      ? String(imgV)
+      : customImageAt || '';
+
+  const effectiveFallbackVersion =
+    fallbackImgV && fallbackImgV > 0
+      ? String(fallbackImgV)
+      : fallbackCustomImageAt || '';
+
   const hasOwnerUploadedImage = Boolean(
-    cacheBust || customImageAt || fallbackCustomImageAt
+    effectiveCustomVersion || effectiveFallbackVersion
   );
 
   const candidates = useMemo(() => {
@@ -40,20 +55,17 @@ export function ProductImage({
       }
     };
 
-    if (slikaKod) {
+    if (slikaKod && effectiveCustomVersion) {
       const safeKod = encodeURIComponent(slikaKod);
       // 1. Owner/admin-uploaded image on this exact SKU takes absolute priority
-      const customVersion = cacheBust ? String(cacheBust) : customImageAt;
-      if (customVersion) {
-        add(`/api/images/${safeKod}.webp?v=${encodeURIComponent(customVersion)}`);
-      }
+      add(`/api/images/${safeKod}.webp?v=${encodeURIComponent(effectiveCustomVersion)}`);
     }
 
     // 2. Owner/admin-uploaded image on the parent primary SKU
-    if (fallbackSlikaKod && fallbackSlikaKod !== slikaKod && fallbackCustomImageAt) {
+    if (fallbackSlikaKod && fallbackSlikaKod !== slikaKod && effectiveFallbackVersion) {
       const safeFallback = encodeURIComponent(fallbackSlikaKod);
       add(
-        `/api/images/${safeFallback}.webp?v=${encodeURIComponent(fallbackCustomImageAt)}`
+        `/api/images/${safeFallback}.webp?v=${encodeURIComponent(effectiveFallbackVersion)}`
       );
     }
 
@@ -79,8 +91,8 @@ export function ProductImage({
   }, [
     slikaKod,
     fallbackSlikaKod,
-    customImageAt,
-    fallbackCustomImageAt,
+    effectiveCustomVersion,
+    effectiveFallbackVersion,
     cacheBust,
     kategorija,
     hasOwnerUploadedImage,
@@ -92,7 +104,7 @@ export function ProductImage({
   useEffect(() => {
     setAttemptIdx(0);
     setRetryCount(0);
-  }, [slikaKod, fallbackSlikaKod, customImageAt, fallbackCustomImageAt, cacheBust]);
+  }, [slikaKod, fallbackSlikaKod, effectiveCustomVersion, effectiveFallbackVersion, cacheBust]);
 
   const baseSrc = candidates[attemptIdx];
   const activeSrc =

@@ -104,6 +104,13 @@ async function run() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'deactivate_all' }),
     });
+    const r8 = await req('/api/admin/catalog/meta');
+    const r9 = await req('/api/admin/catalog/shard/00');
+    const r10 = await req('/api/admin/bulk-price-update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ updates: [{ sifra: '4840', prodcenad: 1 }] }),
+    });
     const rForged = await req('/api/admin/orders', {
       headers: { Authorization: 'Bearer eyJzdWIiOiJhZG1pbiIsImV4cCI6OTk5OTk5OTk5OX0.fakesignature' },
     });
@@ -114,13 +121,16 @@ async function run() {
     assert.equal(r5.status, 401);
     assert.equal(r6.status, 401);
     assert.equal(r7.status, 401);
+    assert.equal(r8.status, 401);
+    assert.equal(r9.status, 401);
+    assert.equal(r10.status, 401);
     assert.equal(rForged.status, 401);
 
     const imgTrav = await req('/api/images/..%2Fsecret.webp');
     const imgSvg = await req('/api/images/evil.svg');
     assert.equal(imgTrav.status, 400);
     assert.equal(imgSvg.status, 400);
-    return 'All 8 unauth/forged admin calls (incl. bulk-status & image-review) -> 401; traversal & non-webp image -> 400';
+    return 'All 11 unauth/forged admin calls (incl. catalog shards, bulk-status, bulk-price, image-review) -> 401; traversal & non-webp image -> 400';
   });
 
   // Login as admin (clean test IP) for authenticated checks

@@ -6,27 +6,17 @@ import {
   SECURITY_RESPONSE_HEADERS,
 } from '../_security';
 import {
-  isD1QuotaError,
-  purgeCatalogOverlayEdgeCache,
-  putEdgeCachedResponse,
-} from '../_shared/catalogFallback';
+  getShardId,
+  hasCatalogStore,
+  mutateShardWithRetry,
+  putUploadedProductImage,
+  resolveShardForIdentifier,
+} from '../_r2Catalog';
+import { putEdgeCachedResponse } from '../_shared/catalogFallback';
 import { errorResponse, jsonResponse, type Env } from '../_shared/types';
 import { requireAdminAuth } from './_auth';
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB (R2 limit)
-const MAX_IMAGE_BYTES_D1 = 700 * 1024; // 700 KB raw (~933 KB base64, safely under D1 1 MB limit)
-
-function uint8ToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const slice = bytes.subarray(i, i + chunkSize);
-    for (let j = 0; j < slice.length; j++) {
-      binary += String.fromCharCode(slice[j]);
-    }
-  }
-  return btoa(binary);
-}
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   const authError = await requireAdminAuth(context.request, context.env);
@@ -87,91 +77,64 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
 
     const key = `${slikaKod}.webp`;
-    const updatedAt = String(Date.now());
+    const imgV = Date.now();
+    const updatedAt = String(imgV);
 
-    if (context.env.IMAGES) {
-      await context.env.IMAGES.put(key, imageBuffer, {
-        httpMetadata: {
-          contentType: verifiedMime,
-          cacheControl: 'public, max-age=3600, must-revalidate',
-        },
-      });
+    // 1. Store image binary in R2 `IMAGES` or KV `DATA_KV` (0 D1 reads/writes!)
+    const storage = await putUploadedProductImage(
+      context.env,
+      slikaKod,
+      bytes,
+      verifiedMime,
+      imgV
+    );
 
-      await context.env.DB.prepare(
-        `UPDATE products
-         SET image_status = 'verified'
-         WHERE slika_kod = ?
-            OR parent_sku = (SELECT parent_sku FROM products WHERE slika_kod = ? LIMIT 1)`
-      )
-        .bind(slikaKod, slikaKod)
-        .run()
-        .catch(() => null);
-
-      const basePublic = (
-        context.env.VITE_R2_PUBLIC_URL ||
-        context.env.R2_PUBLIC_URL ||
-        ''
-      ).replace(/\/+$/, '');
-      const publicUrl = basePublic ? `${basePublic}/${key}` : `/api/images/${encodeURIComponent(slikaKod)}.webp?v=${updatedAt}`;
-
-      await purgeCatalogOverlayEdgeCache(context.request.url);
-
-      await recordAdminAuditLog(
-        context.env.DB,
-        'image_upload',
-        `r2:${slikaKod}`,
-        getClientIp(context.request)
-      );
-
-      return jsonResponse(
-        {
-          ok: true,
-          key,
-          contentType: verifiedMime,
-          url: publicUrl,
-          updatedAt,
-          storage: 'r2',
-        },
-        200,
-        { 'Cache-Control': 'no-store' }
-      );
-    }
-
-    // D1 fallback storage (active when Cloudflare R2 bucket binding is not enabled)
-    if (bytes.byteLength > MAX_IMAGE_BYTES_D1) {
+    if (!storage) {
       return errorResponse(
-        'Сликата е преголема по компресија (максимум 700 KB). Обидете се со помала фотографија.',
-        413
+        'Складиштето за слики (R2 / KV) не е поврзано.',
+        503
       );
     }
 
-    const base64Data = uint8ToBase64(bytes);
-
-    await context.env.DB.prepare(
-      `INSERT INTO product_images (slika_kod, content_type, image_data, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(slika_kod) DO UPDATE SET
-         content_type = excluded.content_type,
-         image_data = excluded.image_data,
-         updated_at = excluded.updated_at`
-    )
-      .bind(slikaKod, verifiedMime, base64Data, updatedAt)
-      .run();
-
-    await context.env.DB.prepare(
-      `UPDATE products
-       SET image_status = 'verified'
-       WHERE slika_kod = ?
-          OR parent_sku = (SELECT parent_sku FROM products WHERE slika_kod = ? LIMIT 1)`
-    )
-      .bind(slikaKod, slikaKod)
-      .run()
-      .catch(() => null);
+    // 2. Immediately update `img_v` and `image_status = 'verified'` inside the product's
+    //    R2/KV shard + public_shard + catalog_meta.json so the storefront updates within 1s!
+    //    CRITICAL: Use mode='slika_kod' so numeric codes like "4840" NEVER collide with row `id:4840`!
+    let shardUpdated = false;
+    if (hasCatalogStore(context.env)) {
+      const resolved = await resolveShardForIdentifier(
+        context.env,
+        slikaKod,
+        'slika_kod'
+      );
+      const targetShardId = resolved?.shardId || getShardId(slikaKod);
+      const mutRes = await mutateShardWithRetry(
+        context.env,
+        targetShardId,
+        (rows) => {
+          const directMatches = rows.filter(
+            (r) => r.slika_kod === slikaKod || r.sifra === slikaKod
+          );
+          if (directMatches.length === 0) {
+            return { changed: false, result: false };
+          }
+          const parentSkus = new Set(directMatches.map((r) => r.parent_sku));
+          for (const r of rows) {
+            if (r.slika_kod === slikaKod || r.sifra === slikaKod) {
+              r.img_v = imgV;
+              r.image_status = 'verified';
+            } else if (parentSkus.has(r.parent_sku)) {
+              r.image_status = 'verified';
+            }
+          }
+          return { changed: true, result: true };
+        }
+      );
+      shardUpdated = Boolean(mutRes.result);
+    }
 
     const apiUrl = `/api/images/${encodeURIComponent(slikaKod)}.webp?v=${updatedAt}`;
 
-    // Immediately pre-warm Cloudflare Edge cache with immutable 1-year headers so the
-    // owner's uploaded photo is served instantly from Edge with 0 D1 reads on subsequent views!
+    // 3. Pre-warm Cloudflare Edge cache with immutable 1-year headers
     try {
       const origin = new URL(context.request.url).origin;
       const cacheKeyReq = new Request(`${origin}${apiUrl}`, { method: 'GET' });
@@ -191,14 +154,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       // non-fatal in local dev
     }
 
-    await purgeCatalogOverlayEdgeCache(context.request.url);
-
     await recordAdminAuditLog(
       context.env.DB,
       'image_upload',
-      `d1:${slikaKod}`,
+      `${storage}:${slikaKod}:v${imgV}`,
       getClientIp(context.request)
-    );
+    ).catch(() => null);
 
     return jsonResponse(
       {
@@ -206,19 +167,15 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         key,
         contentType: verifiedMime,
         url: apiUrl,
+        img_v: imgV,
         updatedAt,
-        storage: 'd1',
+        storage,
+        shardUpdated,
       },
       200,
       { 'Cache-Control': 'no-store' }
     );
   } catch (err) {
-    if (isD1QuotaError(err)) {
-      return errorResponse(
-        'Дневниот бесплатен лимит на Cloudflare D1 базата е исполнет за денес (се ресетира автоматски во 01:00 по полноќ).',
-        503
-      );
-    }
     console.error('POST /api/admin/upload-image error:', err);
     return errorResponse('Грешка при прикачување на сликата.', 500);
   }

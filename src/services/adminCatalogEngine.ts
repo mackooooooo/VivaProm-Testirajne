@@ -6,63 +6,10 @@ import type {
   ImageReviewStatus,
   Product,
 } from '../types/store';
-
-type RawAdminRowTuple = [
-  number, // 0: id
-  string, // 1: parent_sku
-  string, // 2: parent_naziv ("" if same as naziv_mk)
-  string, // 3: sifra
-  string, // 4: slika_kod ("" if same as sifra)
-  string, // 5: naziv_mk
-  number, // 6: prodcenad
-  number, // 7: kIdx
-  number, // 8: pIdx
-  number, // 9: ppIdx
-  number, // 10: aktiven (0 | 1)
-  number, // 11: flagIdx
-  number, // 12: imgStatusIdx
-  string, // 13: varijanta_tip
-  string, // 14: varijanta_vrednost
-  string, // 15: opis_mk
-];
-
-interface RawAdminCatalogFile {
-  v: number;
-  k: string[];
-  p: string[];
-  pp: string[];
-  st: ImageReviewStatus[];
-  fl: string[];
-  rows: RawAdminRowTuple[];
-}
-
-interface ProductOverrideRow {
-  id: number;
-  deleted: number;
-  parent_sku: string;
-  parent_naziv: string;
-  varijanta_tip: string;
-  varijanta_vrednost: string;
-  sifra: string;
-  slika_kod: string;
-  naziv_mk: string;
-  prodcenad: number;
-  kategorija: string;
-  podkategorija: string;
-  pod_podkategorija: string;
-  aktiven: number;
-  opis_mk: string;
-  updated_at: string;
-}
-
-interface CatalogOverlayPayload {
-  ok: boolean;
-  defaultActive: boolean;
-  overrides: ProductOverrideRow[];
-  images: Record<string, string>;
-  imageStatuses: Record<string, string>;
-  degraded?: boolean;
-}
+import {
+  loadAdminCatalogShards,
+  type CatalogMetaResponse,
+} from './catalogStore';
 
 interface IndexedAdminRow {
   product: Product;
@@ -73,9 +20,8 @@ interface IndexedAdminRow {
 }
 
 interface LoadedAdminCatalog {
+  meta: CatalogMetaResponse;
   rows: IndexedAdminRow[];
-  defaultActive: boolean;
-  degradedOverlay: boolean;
   loadedAt: number;
 }
 
@@ -133,307 +79,89 @@ const STATUS_SORT_ORDER: Record<ImageReviewStatus, number> = {
   verified: 3,
 };
 
-let rawAdminCatalogPromise: Promise<RawAdminCatalogFile> | null = null;
 let loadedAdminCatalogPromise: Promise<LoadedAdminCatalog> | null = null;
-let adminOverlayNonce = Date.now();
+let loadedToken = '';
 
 export function invalidateAdminCatalogCache(): void {
   loadedAdminCatalogPromise = null;
-  adminOverlayNonce = Date.now();
 }
 
-function getRawAdminCatalog(): Promise<RawAdminCatalogFile> {
-  if (!rawAdminCatalogPromise) {
-    rawAdminCatalogPromise = fetch('/data/admin-catalog.json', { cache: 'default' })
-      .then((res) => {
-        if (!res.ok) throw new Error(`Admin catalog asset error (${res.status})`);
-        return res.json() as Promise<RawAdminCatalogFile>;
-      })
-      .catch((err) => {
-        rawAdminCatalogPromise = null;
-        throw err;
-      });
+async function getLoadedAdminCatalog(
+  token: string,
+  onUnauthorized?: (msg: string) => never
+): Promise<LoadedAdminCatalog> {
+  if (loadedAdminCatalogPromise && loadedToken === token) {
+    return loadedAdminCatalogPromise;
   }
-  return rawAdminCatalogPromise;
-}
+  loadedToken = token;
 
-const LAST_GOOD_ADMIN_OVERLAY_KEY = 'vivaprom_last_good_overlay_v1';
-
-function readCachedAdminOverlay(): CatalogOverlayPayload | null {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.localStorage.getItem(LAST_GOOD_ADMIN_OVERLAY_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CatalogOverlayPayload>;
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      ok: true,
-      defaultActive: parsed.defaultActive !== false,
-      overrides: Array.isArray(parsed.overrides) ? parsed.overrides : [],
-      images: parsed.images && typeof parsed.images === 'object' ? parsed.images : {},
-      imageStatuses:
-        parsed.imageStatuses && typeof parsed.imageStatuses === 'object'
-          ? parsed.imageStatuses
-          : {},
-      degraded: true,
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function fetchLiveAdminOverlay(): Promise<CatalogOverlayPayload> {
-  try {
-    const res = await fetch(`/api/catalog-overlay?t=${adminOverlayNonce}`, {
-      cache: 'no-store',
-    });
-    if (!res.ok) {
-      return (
-        readCachedAdminOverlay() ?? {
-          ok: true,
-          defaultActive: true,
-          overrides: [],
-          images: {},
-          imageStatuses: {},
-          degraded: true,
-        }
-      );
-    }
-    const data = (await res.json()) as Partial<CatalogOverlayPayload>;
-    const normalized: CatalogOverlayPayload = {
-      ok: true,
-      defaultActive: data?.defaultActive !== false,
-      overrides: Array.isArray(data?.overrides) ? data.overrides : [],
-      images: data?.images && typeof data.images === 'object' ? data.images : {},
-      imageStatuses:
-        data?.imageStatuses && typeof data.imageStatuses === 'object'
-          ? data.imageStatuses
-          : {},
-      degraded: Boolean(data?.degraded),
-    };
-
-    if (normalized.degraded) {
-      const prev = readCachedAdminOverlay();
-      if (prev) {
-        return {
-          ok: true,
-          defaultActive:
-            normalized.overrides.length > 0
-              ? normalized.defaultActive
-              : prev.defaultActive,
-          overrides:
-            normalized.overrides.length > 0 ? normalized.overrides : prev.overrides,
-          images: { ...prev.images, ...normalized.images },
-          imageStatuses: { ...prev.imageStatuses, ...normalized.imageStatuses },
-          degraded: true,
-        };
-      }
-      return normalized;
-    }
-
-    try {
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(
-          LAST_GOOD_ADMIN_OVERLAY_KEY,
-          JSON.stringify(normalized)
-        );
-      }
-    } catch {
-      // ignore storage errors
-    }
-
-    return normalized;
-  } catch {
-    return (
-      readCachedAdminOverlay() ?? {
-        ok: true,
-        defaultActive: true,
-        overrides: [],
-        images: {},
-        imageStatuses: {},
-        degraded: true,
-      }
-    );
-  }
-}
-
-async function getLoadedAdminCatalog(): Promise<LoadedAdminCatalog> {
-  if (loadedAdminCatalogPromise) return loadedAdminCatalogPromise;
-
-  loadedAdminCatalogPromise = Promise.all([
-    getRawAdminCatalog(),
-    fetchLiveAdminOverlay(),
-  ])
-    .then(([raw, overlay]) => {
-      const overrideById = new Map<number, ProductOverrideRow>();
-      for (const ov of overlay.overrides) {
-        overrideById.set(Number(ov.id), ov);
-      }
-
-      const handledIds = new Set<number>();
-      const products: Product[] = [];
-
-      for (const tuple of raw.rows) {
-        const [
-          id,
-          parentSku,
-          parentNazivRaw,
-          sifra,
-          slikaKodRaw,
-          nazivMk,
-          prodcenad,
-          kIdx,
-          pIdx,
-          ppIdx,
-          baseAktiven,
-          flagIdx,
-          statusIdx,
-          varijantaTip,
-          varijantaVrednost,
-          opisMk,
-        ] = tuple;
-
-        const ov = overrideById.get(id);
-        if (ov) {
-          handledIds.add(id);
-          if (Number(ov.deleted) === 1) continue;
-
-          const effSifra = ov.sifra || sifra;
-          const effSlika = ov.slika_kod || slikaKodRaw || effSifra;
-          const effNaziv = ov.naziv_mk || nazivMk;
-          const effParentNaziv = ov.parent_naziv || parentNazivRaw || effNaziv;
-          const effParentSku = ov.parent_sku || parentSku;
-
-          products.push({
-            id,
-            parent_sku: effParentSku,
-            parent_naziv: effParentNaziv,
-            ima_varijanti: 0,
-            broj_varijanti: 1,
-            varijanta_tip: ov.varijanta_tip ?? varijantaTip,
-            varijanta_vrednost: ov.varijanta_vrednost ?? varijantaVrednost,
-            sifra: effSifra,
-            slika_kod: effSlika,
-            image_filename: `${effSlika}.webp`,
-            naziv_mk: effNaziv,
-            naz_mat_original: '',
-            prodcenad: Number(ov.prodcenad) || 0,
-            kategorija: ov.kategorija || raw.k[kIdx] || '',
-            podkategorija: ov.podkategorija || raw.p[pIdx] || '',
-            pod_podkategorija: ov.pod_podkategorija || raw.pp[ppIdx] || '',
-            data_flag: raw.fl[flagIdx] || '',
-            aktiven: Number(ov.aktiven) === 1 ? 1 : 0,
-            opis_mk: ov.opis_mk !== undefined ? ov.opis_mk : opisMk,
-            image_status: raw.st[statusIdx] || 'uncertain',
-          });
-          continue;
-        }
-
-        const effSlika = slikaKodRaw || sifra;
-        const effParentNaziv = parentNazivRaw || nazivMk;
-        const effAktiven = overlay.defaultActive ? baseAktiven : 0;
-
-        products.push({
-          id,
-          parent_sku: parentSku,
-          parent_naziv: effParentNaziv,
-          ima_varijanti: 0,
-          broj_varijanti: 1,
-          varijanta_tip: varijantaTip,
-          varijanta_vrednost: varijantaVrednost,
-          sifra,
-          slika_kod: effSlika,
-          image_filename: `${effSlika}.webp`,
-          naziv_mk: nazivMk,
-          naz_mat_original: '',
-          prodcenad: Number(prodcenad) || 0,
-          kategorija: raw.k[kIdx] || '',
-          podkategorija: raw.p[pIdx] || '',
-          pod_podkategorija: raw.pp[ppIdx] || '',
-          data_flag: raw.fl[flagIdx] || '',
-          aktiven: effAktiven,
-          opis_mk: opisMk,
-          image_status: raw.st[statusIdx] || 'uncertain',
-        });
-      }
-
-      // Append newly created products from overrides that are not in the static snapshot
-      for (const ov of overlay.overrides) {
-        const id = Number(ov.id);
-        if (handledIds.has(id) || Number(ov.deleted) === 1) continue;
-        if (!ov.sifra || !ov.parent_sku) continue;
-        const effSlika = ov.slika_kod || ov.sifra;
-        products.push({
-          id,
-          parent_sku: ov.parent_sku,
-          parent_naziv: ov.parent_naziv || ov.naziv_mk,
-          ima_varijanti: 0,
-          broj_varijanti: 1,
-          varijanta_tip: ov.varijanta_tip || '',
-          varijanta_vrednost: ov.varijanta_vrednost || '',
-          sifra: ov.sifra,
-          slika_kod: effSlika,
-          image_filename: `${effSlika}.webp`,
-          naziv_mk: ov.naziv_mk,
-          naz_mat_original: '',
-          prodcenad: Number(ov.prodcenad) || 0,
-          kategorija: ov.kategorija,
-          podkategorija: ov.podkategorija,
-          pod_podkategorija: ov.pod_podkategorija,
-          data_flag: '',
-          aktiven: Number(ov.aktiven) === 1 ? 1 : 0,
-          opis_mk: ov.opis_mk || '',
-          image_status: (overlay.images[effSlika] ? 'verified' : 'missing') as ImageReviewStatus,
-        });
-      }
-
-      // Compute sibling metadata (broj_varijanti, fallback_slika_kod, custom_image_at, image_status)
+  loadedAdminCatalogPromise = loadAdminCatalogShards(token, onUnauthorized)
+    .then(({ meta, rows }) => {
+      // Compute parent-level fallback_slika_kod and fallback_custom_image_at across siblings
+      // Always pair fallback_slika_kod and fallback_custom_image_at from the SAME row.
       const parentGroups = new Map<
         string,
-        { count: number; minId: number; primarySlikaKod: string; hasCustomImage: boolean }
+        {
+          count: number;
+          minId: number;
+          minSlikaKod: string;
+          customSlikaKod: string;
+          customImgV: number;
+        }
       >();
 
-      for (const p of products) {
-        const customAt = overlay.images[p.slika_kod] || '';
-        if (customAt) p.custom_image_at = customAt;
-
-        let pg = parentGroups.get(p.parent_sku);
+      for (const p of rows) {
+        const ps = p.parent_sku || p.slika_kod;
+        const iv = Number(p.img_v) || Number(p.custom_image_at) || 0;
+        let pg = parentGroups.get(ps);
         if (!pg) {
           pg = {
             count: 1,
             minId: p.id,
-            primarySlikaKod: p.slika_kod,
-            hasCustomImage: Boolean(customAt),
+            minSlikaKod: p.slika_kod,
+            customSlikaKod: iv > 0 ? p.slika_kod : '',
+            customImgV: iv,
           };
-          parentGroups.set(p.parent_sku, pg);
+          parentGroups.set(ps, pg);
         } else {
           pg.count += 1;
           if (p.id < pg.minId) {
             pg.minId = p.id;
-            pg.primarySlikaKod = p.slika_kod;
+            pg.minSlikaKod = p.slika_kod;
           }
-          if (customAt) pg.hasCustomImage = true;
+          if (iv > pg.customImgV) {
+            pg.customImgV = iv;
+            pg.customSlikaKod = p.slika_kod;
+          }
         }
       }
 
-      const indexed: IndexedAdminRow[] = new Array(products.length);
-      for (let i = 0; i < products.length; i++) {
-        const p = products[i];
-        const pg = parentGroups.get(p.parent_sku);
-        if (pg) {
-          p.broj_varijanti = pg.count;
-          p.ima_varijanti = pg.count > 1 ? 1 : 0;
-          p.fallback_slika_kod = pg.primarySlikaKod;
-          const fbCustom = overlay.images[pg.primarySlikaKod] || '';
-          if (fbCustom) p.fallback_custom_image_at = fbCustom;
-        }
-
-        const explicitStatus = overlay.imageStatuses[p.parent_sku];
-        if (explicitStatus) {
-          p.image_status = normalizeImageStatus(explicitStatus);
-        } else if (pg?.hasCustomImage || p.custom_image_at) {
-          p.image_status = 'verified';
-        }
+      const indexed: IndexedAdminRow[] = new Array(rows.length);
+      for (let i = 0; i < rows.length; i++) {
+        const rawP = rows[i];
+        const ps = rawP.parent_sku || rawP.slika_kod;
+        const pg = parentGroups.get(ps);
+        const ownImgV = Number(rawP.img_v) || Number(rawP.custom_image_at) || 0;
+        const fallbackSlikaKod =
+          pg && pg.customImgV > 0
+            ? pg.customSlikaKod
+            : pg?.minSlikaKod ?? rawP.slika_kod;
+        const fallbackImgV = pg && pg.customImgV > 0 ? pg.customImgV : 0;
+        const p: Product = {
+          ...rawP,
+          parent_sku: ps,
+          parent_naziv: rawP.parent_naziv || rawP.naziv_mk,
+          broj_varijanti: pg?.count ?? rawP.broj_varijanti ?? 1,
+          ima_varijanti: (pg?.count ?? 1) > 1 ? 1 : 0,
+          fallback_slika_kod: fallbackSlikaKod,
+          ...(ownImgV > 0
+            ? { img_v: ownImgV, custom_image_at: String(ownImgV) }
+            : {}),
+          ...(fallbackImgV > 0
+            ? { fallback_custom_image_at: String(fallbackImgV) }
+            : {}),
+          image_status: normalizeImageStatus(rawP.image_status),
+        };
 
         const rawSearch = [
           p.sifra,
@@ -458,13 +186,11 @@ async function getLoadedAdminCatalog(): Promise<LoadedAdminCatalog> {
         };
       }
 
-      // Default admin ordering: newest id DESC (matches GET /api/admin/products)
       indexed.sort((a, b) => b.product.id - a.product.id);
 
       return {
+        meta,
         rows: indexed,
-        defaultActive: overlay.defaultActive,
-        degradedOverlay: Boolean(overlay.degraded),
         loadedAt: Date.now(),
       };
     })
@@ -476,16 +202,20 @@ async function getLoadedAdminCatalog(): Promise<LoadedAdminCatalog> {
   return loadedAdminCatalogPromise;
 }
 
-export async function queryAdminProducts(params: {
-  q?: string;
-  kategorija?: string;
-  podkategorija?: string;
-  pod_podkategorija?: string;
-  status?: 'all' | 'active' | 'inactive' | 'flagged' | 'image_review';
-  page?: number;
-  limit?: number;
-}): Promise<AdminProductsResponse> {
-  const catalog = await getLoadedAdminCatalog();
+export async function queryAdminProducts(
+  token: string,
+  params: {
+    q?: string;
+    kategorija?: string;
+    podkategorija?: string;
+    pod_podkategorija?: string;
+    status?: 'all' | 'active' | 'inactive' | 'flagged' | 'image_review';
+    page?: number;
+    limit?: number;
+  },
+  onUnauthorized?: (msg: string) => never
+): Promise<AdminProductsResponse> {
+  const catalog = await getLoadedAdminCatalog(token, onUnauthorized);
   const q = (params.q?.trim() || '').slice(0, 120);
   const qLower = q.toLowerCase();
   const tokens = q ? extractSearchTokens(q) : [];
@@ -556,7 +286,10 @@ export async function queryAdminProducts(params: {
   };
 }
 
-export async function queryAdminProductStats(): Promise<{
+export async function queryAdminProductStats(
+  token: string,
+  onUnauthorized?: (msg: string) => never
+): Promise<{
   totalArticles: number;
   totalSkus: number;
   activeSkus: number;
@@ -566,60 +299,35 @@ export async function queryAdminProductStats(): Promise<{
   uncertainImagesCount: number;
   universalImagesCount: number;
   verifiedImagesCount: number;
-  degradedOverlay: boolean;
 }> {
-  const catalog = await getLoadedAdminCatalog();
-  let activeSkus = 0;
-  let flaggedCount = 0;
-
-  const parentStatus = new Map<string, ImageReviewStatus>();
-  for (let i = 0; i < catalog.rows.length; i++) {
-    const p = catalog.rows[i].product;
-    if (p.aktiven === 1) activeSkus += 1;
-    if (p.data_flag && p.data_flag.trim()) flaggedCount += 1;
-
-    const st = normalizeImageStatus(p.image_status);
-    const prev = parentStatus.get(p.parent_sku);
-    if (!prev || STATUS_SORT_ORDER[st] < STATUS_SORT_ORDER[prev]) {
-      parentStatus.set(p.parent_sku, st);
-    }
-  }
-
-  let missingImagesCount = 0;
-  let uncertainImagesCount = 0;
-  let universalImagesCount = 0;
-  let verifiedImagesCount = 0;
-  for (const st of parentStatus.values()) {
-    if (st === 'missing') missingImagesCount += 1;
-    else if (st === 'uncertain') uncertainImagesCount += 1;
-    else if (st === 'universal') universalImagesCount += 1;
-    else verifiedImagesCount += 1;
-  }
-
+  const catalog = await getLoadedAdminCatalog(token, onUnauthorized);
+  const m = catalog.meta;
   return {
-    totalArticles: parentStatus.size,
-    totalSkus: catalog.rows.length,
-    activeSkus,
-    flaggedCount,
-    imageReviewCount:
-      missingImagesCount + uncertainImagesCount + universalImagesCount,
-    missingImagesCount,
-    uncertainImagesCount,
-    universalImagesCount,
-    verifiedImagesCount,
-    degradedOverlay: catalog.degradedOverlay,
+    totalArticles: m.totalArticles,
+    totalSkus: m.totalSkus,
+    activeSkus: m.activeSkus,
+    flaggedCount: m.flaggedCount,
+    imageReviewCount: m.imageReviewCount,
+    missingImagesCount: m.missingImagesCount,
+    uncertainImagesCount: m.uncertainImagesCount,
+    universalImagesCount: m.universalImagesCount,
+    verifiedImagesCount: m.verifiedImagesCount,
   };
 }
 
-export async function queryAdminImageReview(params: {
-  filter?: ImageReviewFilter;
-  q?: string;
-  kategorija?: string;
-  podkategorija?: string;
-  page?: number;
-  limit?: number;
-}): Promise<ImageReviewResponse> {
-  const catalog = await getLoadedAdminCatalog();
+export async function queryAdminImageReview(
+  token: string,
+  params: {
+    filter?: ImageReviewFilter;
+    q?: string;
+    kategorija?: string;
+    podkategorija?: string;
+    page?: number;
+    limit?: number;
+  },
+  onUnauthorized?: (msg: string) => never
+): Promise<ImageReviewResponse> {
+  const catalog = await getLoadedAdminCatalog(token, onUnauthorized);
   const filter: ImageReviewFilter = params.filter || 'all_unverified';
   const q = (params.q?.trim() || '').slice(0, 120);
   const tokens = q ? extractSearchTokens(q) : [];
@@ -628,7 +336,6 @@ export async function queryAdminImageReview(params: {
   const page = Math.max(1, params.page || 1);
   const limit = Math.min(60, Math.max(1, params.limit || 24));
 
-  // Group by parent_sku (primary row = lowest id, matching SQL)
   const grouped = new Map<
     string,
     {
@@ -647,10 +354,12 @@ export async function queryAdminImageReview(params: {
   for (let i = 0; i < catalog.rows.length; i++) {
     const r = catalog.rows[i];
     const p = r.product;
+    const ps = p.parent_sku || p.slika_kod;
     const price = Number(p.prodcenad) || 0;
     const st = normalizeImageStatus(p.image_status);
+    const customAt = p.custom_image_at || p.fallback_custom_image_at || '';
 
-    let g = grouped.get(p.parent_sku);
+    let g = grouped.get(ps);
     if (!g) {
       g = {
         primary: p,
@@ -660,10 +369,10 @@ export async function queryAdminImageReview(params: {
         count: 1,
         status: st,
         anyActive: p.aktiven === 1,
-        customImageAt: p.custom_image_at || p.fallback_custom_image_at || '',
+        customImageAt: customAt,
         searchRawParts: [r.searchRaw],
       };
-      grouped.set(p.parent_sku, g);
+      grouped.set(ps, g);
     } else {
       g.count += 1;
       if (p.id < g.primary.id) g.primary = p;
@@ -672,7 +381,7 @@ export async function queryAdminImageReview(params: {
       if (price > g.maxPrice) g.maxPrice = price;
       if (STATUS_SORT_ORDER[st] < STATUS_SORT_ORDER[g.status]) g.status = st;
       if (p.aktiven === 1) g.anyActive = true;
-      if (!g.customImageAt && p.custom_image_at) g.customImageAt = p.custom_image_at;
+      if (!g.customImageAt && customAt) g.customImageAt = customAt;
       g.searchRawParts.push(r.searchRaw);
     }
   }
@@ -722,8 +431,8 @@ export async function queryAdminImageReview(params: {
       id: g.primary.id,
       item: {
         id: g.primary.id,
-        parent_sku: g.primary.parent_sku,
-        parent_naziv: g.primary.parent_naziv,
+        parent_sku: g.primary.parent_sku || g.primary.slika_kod,
+        parent_naziv: g.primary.parent_naziv || g.primary.naziv_mk,
         sifra: g.primary.sifra,
         slika_kod: g.primary.slika_kod,
         image_filename: g.primary.image_filename,

@@ -4,9 +4,17 @@ import {
   recordAdminAuditLog,
 } from '../../_security';
 import {
-  isD1QuotaError,
-  purgeCatalogOverlayEdgeCache,
-} from '../../_shared/catalogFallback';
+  ALL_SHARD_IDS,
+  buildPublicShardGroups,
+  computeShardStats,
+  hasCatalogStore,
+  readCatalogJson,
+  rebuildCatalogMetaFromShardStats,
+  writeCatalogJson,
+  type CatalogMeta,
+  type ShardSkuRecord,
+  type ShardStatsSummary,
+} from '../../_r2Catalog';
 import { errorResponse, jsonResponse, type Env } from '../../_shared/types';
 import { requireAdminAuth } from '../_auth';
 
@@ -17,6 +25,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   if (authError) return authError;
 
   try {
+    if (!hasCatalogStore(context.env)) {
+      return errorResponse('Складиштето за каталог не е поврзано.', 503);
+    }
+
     const parsed = await readBoundedJson<{ action?: unknown }>(
       context.request,
       4 * 1024
@@ -35,103 +47,108 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       );
     }
 
-    const db = context.env.DB;
-    const now = String(Date.now());
-
-    // Ensure catalog_settings exists even if migration has not been run manually
-    await db
-      .prepare(
-        `CREATE TABLE IF NOT EXISTS catalog_settings (
-           key TEXT PRIMARY KEY,
-           value TEXT NOT NULL DEFAULT '',
-           updated_at TEXT NOT NULL DEFAULT ''
-         )`
-      )
-      .run();
-
-    let affectedRows = 0;
-
-    if (action === 'deactivate_all') {
-      const updateRes = await db
-        .prepare('UPDATE products SET aktiven = 0 WHERE aktiven != 0')
-        .run();
-      affectedRows = Number(updateRes.meta?.changes ?? 0);
-
-      // Update any already-tracked overrides so previously edited items are also deactivated
-      await db
-        .prepare(
-          'UPDATE product_overrides SET aktiven = 0, updated_at = ? WHERE deleted = 0 AND aktiven != 0'
-        )
-        .bind(now)
-        .run()
-        .catch(() => null);
-
-      await db
-        .prepare(
-          `INSERT INTO catalog_settings (key, value, updated_at)
-           VALUES ('default_active', '0', ?)
-           ON CONFLICT(key) DO UPDATE SET value = '0', updated_at = excluded.updated_at`
-        )
-        .bind(now)
-        .run();
-    } else {
-      const updateRes = await db
-        .prepare(
-          'UPDATE products SET aktiven = 1 WHERE aktiven = 0 AND pod_podkategorija != ?'
-        )
-        .bind(ACCOUNTING_SUBSUBCATEGORY)
-        .run();
-      affectedRows = Number(updateRes.meta?.changes ?? 0);
-
-      await db
-        .prepare(
-          'UPDATE product_overrides SET aktiven = 1, updated_at = ? WHERE deleted = 0 AND aktiven = 0 AND pod_podkategorija != ?'
-        )
-        .bind(now, ACCOUNTING_SUBSUBCATEGORY)
-        .run()
-        .catch(() => null);
-
-      await db
-        .prepare(
-          `INSERT INTO catalog_settings (key, value, updated_at)
-           VALUES ('default_active', '1', ?)
-           ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = excluded.updated_at`
-        )
-        .bind(now)
-        .run();
+    const metaRes = await readCatalogJson<CatalogMeta>(
+      context.env,
+      'catalog_meta.json'
+    );
+    if (!metaRes?.data) {
+      return errorResponse('Каталогот сè уште не е иницијализиран.', 503);
     }
 
+    const prevMeta = metaRes.data;
+    const nextShardStats: Record<string, ShardStatsSummary> = {
+      ...(prevMeta.shardStats || {}),
+    };
+    const nextShardVersions: Record<string, number> = {
+      ...(prevMeta.shardVersions || {}),
+    };
+    const nextPublicVersions: Record<string, number> = {
+      ...(prevMeta.publicShardVersions || {}),
+    };
+
+    const nextVer = Date.now();
+    let affectedRows = 0;
+
+    // Process shards in small parallel batches of 5 to stay well within Worker memory/CPU limits
+    for (let i = 0; i < ALL_SHARD_IDS.length; i += 5) {
+      const batch = ALL_SHARD_IDS.slice(i, i + 5);
+      await Promise.all(
+        batch.map(async (shardId) => {
+          const shardKey = `shards/${shardId}.json`;
+          const loaded = await readCatalogJson<ShardSkuRecord[]>(
+            context.env,
+            shardKey
+          );
+          if (!loaded?.data) return;
+
+          let shardChanged = false;
+          for (const row of loaded.data) {
+            if (action === 'deactivate_all') {
+              if (Number(row.aktiven) !== 0) {
+                row.aktiven = 0;
+                affectedRows += 1;
+                shardChanged = true;
+              }
+            } else {
+              if (
+                Number(row.aktiven) === 0 &&
+                row.pod_podkategorija !== ACCOUNTING_SUBSUBCATEGORY
+              ) {
+                row.aktiven = 1;
+                affectedRows += 1;
+                shardChanged = true;
+              }
+            }
+          }
+
+          if (shardChanged) {
+            const publicGroups = buildPublicShardGroups(loaded.data);
+            await Promise.all([
+              writeCatalogJson(context.env, shardKey, loaded.data, {
+                kvVersionKey: `${shardKey}.v${nextVer}`,
+              }),
+              writeCatalogJson(
+                context.env,
+                `public_shards/${shardId}.json`,
+                publicGroups,
+                {
+                  kvVersionKey: `public_shards/${shardId}.json.v${nextVer}`,
+                }
+              ),
+            ]);
+            nextShardVersions[shardId] = nextVer;
+            nextPublicVersions[shardId] = nextVer;
+          }
+
+          nextShardStats[shardId] = computeShardStats(loaded.data);
+        })
+      );
+    }
+
+    const nextMeta = rebuildCatalogMetaFromShardStats(prevMeta, nextShardStats);
+    nextMeta.shardVersions = nextShardVersions;
+    nextMeta.publicShardVersions = nextPublicVersions;
+    await writeCatalogJson(context.env, 'catalog_meta.json', nextMeta);
+
     await recordAdminAuditLog(
-      db,
+      context.env.DB,
       action === 'deactivate_all' ? 'bulk_deactivate_all' : 'bulk_activate_all',
       `affected:${affectedRows}`,
       getClientIp(context.request)
-    );
-
-    await purgeCatalogOverlayEdgeCache(context.request.url);
-
-    const activeRow = await db
-      .prepare('SELECT COUNT(*) AS cnt FROM products WHERE aktiven = 1')
-      .first<{ cnt: number }>();
+    ).catch(() => null);
 
     return jsonResponse(
       {
         ok: true,
         action,
         affectedRows,
-        activeSkus: Number(activeRow?.cnt ?? 0),
+        activeSkus: nextMeta.activeSkus,
         defaultActive: action === 'activate_all',
       },
       200,
       { 'Cache-Control': 'no-store' }
     );
   } catch (err) {
-    if (isD1QuotaError(err)) {
-      return errorResponse(
-        'Дневниот бесплатен лимит на Cloudflare D1 базата е исполнет за денес (се ресетира автоматски во 01:00 по полноќ).',
-        503
-      );
-    }
     console.error('POST /api/admin/products/bulk-status error:', err);
     return errorResponse(
       'Грешка при масовно ажурирање на статусот на артиклите.',

@@ -14,7 +14,16 @@ binding = "DB"
 database_name = "vivaprom-db"
 database_id = "ebf3cceb-1454-44c8-9ca6-20b367e05bbf"
 
-# Uncomment once Cloudflare R2 is enabled on your Cloudflare account:
+[[kv_namespaces]]
+binding = "DATA_KV"
+id = "58d06eb84b684812af185bc996a545f2"
+
+# Once Cloudflare R2 is enabled in Cloudflare Dashboard -> R2 Object Storage,
+# create `vivaprom-data` (private) and `vivaprom-images` (public), then uncomment:
+# [[r2_buckets]]
+# binding = "DATA"
+# bucket_name = "vivaprom-data"
+#
 # [[r2_buckets]]
 # binding = "IMAGES"
 # bucket_name = "vivaprom-images"

@@ -131,3 +131,13 @@ CREATE TABLE IF NOT EXISTS image_status_overrides (
   image_status TEXT NOT NULL DEFAULT 'verified',
   updated_at TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS blocked_contacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  contact_type TEXT NOT NULL DEFAULT 'phone',
+  contact_value TEXT UNIQUE NOT NULL,
+  reason TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_blocked_contacts_value ON blocked_contacts (contact_value);

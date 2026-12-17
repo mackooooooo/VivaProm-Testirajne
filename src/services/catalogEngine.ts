@@ -1,13 +1,16 @@
 import type {
   CategoriesResponse,
   GroupedProduct,
-  MainCategoryNode,
   ProductVariant,
   ProductsResponse,
   SearchSuggestionItem,
   SearchSuggestionsResponse,
   SortOption,
 } from '../types/store';
+import {
+  loadPublicCatalogShards,
+  type CatalogMetaResponse,
+} from './catalogStore';
 
 const MAIN_CATEGORY_ORDER = [
   'Наши производи',
@@ -91,54 +94,9 @@ function extractSearchTokens(query: string): SearchToken[] {
 
 const mkCollator = new Intl.Collator('mk', { numeric: true, sensitivity: 'base' });
 
-function sortVariantsNaturally(list: ProductVariant[]): ProductVariant[] {
-  return [...list].sort((a, b) => {
-    const va = a.varijanta_vrednost || '';
-    const vb = b.varijanta_vrednost || '';
-    if (va && vb) {
-      const cmp = mkCollator.compare(va, vb);
-      if (cmp !== 0) return cmp;
-    }
-    if (a.prodcenad !== b.prodcenad) return a.prodcenad - b.prodcenad;
-    return a.id - b.id;
-  });
-}
-
-type RawVariantTuple = [number, string, string, string, string, number];
-type RawGroupTuple = [string, string, string, number, number, number, RawVariantTuple[]];
-
-interface RawCatalogFile {
-  v: number;
-  k: string[];
-  p: string[];
-  pp: string[];
-  items: RawGroupTuple[];
-}
-
-interface ProductOverrideRow {
-  id: number;
-  deleted: number;
-  parent_sku: string;
-  parent_naziv: string;
-  varijanta_tip: string;
-  varijanta_vrednost: string;
-  sifra: string;
-  slika_kod: string;
-  naziv_mk: string;
-  prodcenad: number;
-  kategorija: string;
-  podkategorija: string;
-  pod_podkategorija: string;
-  aktiven: number;
-  opis_mk: string;
-  updated_at: string;
-}
-
-interface CatalogOverlayResponse {
-  ok: boolean;
-  defaultActive: boolean;
-  overrides: ProductOverrideRow[];
-  images: Record<string, string>;
+function categoryOrderIndex(name: string): number {
+  const idx = MAIN_CATEGORY_ORDER.indexOf(name);
+  return idx === -1 ? MAIN_CATEGORY_ORDER.length : idx;
 }
 
 interface IndexedEntry {
@@ -153,188 +111,67 @@ interface IndexedEntry {
 }
 
 interface LoadedCatalog {
+  meta: CatalogMetaResponse;
   entries: IndexedEntry[];
   byParentSku: Map<string, IndexedEntry>;
   bySifra: Map<string, IndexedEntry>;
-  hasOverrides: boolean;
   loadedAt: number;
 }
 
-let rawCatalogPromise: Promise<RawCatalogFile> | null = null;
 let loadedCatalogPromise: Promise<LoadedCatalog> | null = null;
-let overlayBypassNonce = 0;
 
 export function invalidateCatalogCache(): void {
   loadedCatalogPromise = null;
-  overlayBypassNonce = Date.now();
 }
 
-function getRawCatalog(): Promise<RawCatalogFile> {
-  if (!rawCatalogPromise) {
-    rawCatalogPromise = fetch('/data/catalog.json', { cache: 'default' })
-      .then((res) => {
-        if (!res.ok) throw new Error(`Catalog asset error (${res.status})`);
-        return res.json() as Promise<RawCatalogFile>;
-      })
-      .catch((err) => {
-        rawCatalogPromise = null;
-        throw err;
-      });
-  }
-  return rawCatalogPromise;
-}
-
-const LAST_GOOD_OVERLAY_KEY = 'vivaprom_last_good_overlay_v1';
-
-function readCachedOverlay(): CatalogOverlayResponse | null {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = window.localStorage.getItem(LAST_GOOD_OVERLAY_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CatalogOverlayResponse>;
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      ok: true,
-      defaultActive: parsed.defaultActive !== false,
-      overrides: Array.isArray(parsed.overrides) ? parsed.overrides : [],
-      images: parsed.images && typeof parsed.images === 'object' ? parsed.images : {},
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedOverlay(data: CatalogOverlayResponse): void {
-  try {
-    if (typeof window === 'undefined') return;
-    window.localStorage.setItem(LAST_GOOD_OVERLAY_KEY, JSON.stringify(data));
-  } catch {
-    // ignore quota/private-mode storage errors
-  }
-}
-
-async function fetchOverlay(): Promise<CatalogOverlayResponse> {
-  try {
-    const qs = overlayBypassNonce ? `?t=${overlayBypassNonce}` : '';
-    const res = await fetch(`/api/catalog-overlay${qs}`, {
-      cache: overlayBypassNonce ? 'no-store' : 'default',
-    });
-    if (!res.ok) {
-      return readCachedOverlay() ?? { ok: true, defaultActive: true, overrides: [], images: {} };
-    }
-    const data = (await res.json()) as Partial<CatalogOverlayResponse> & { degraded?: boolean };
-    const normalized: CatalogOverlayResponse = {
-      ok: true,
-      defaultActive: data?.defaultActive !== false,
-      overrides: Array.isArray(data?.overrides) ? data.overrides : [],
-      images: data?.images && typeof data.images === 'object' ? data.images : {},
-    };
-    if (data?.degraded) {
-      const prev = readCachedOverlay();
-      if (prev) {
-        return {
-          ok: true,
-          defaultActive: normalized.overrides.length > 0 ? normalized.defaultActive : prev.defaultActive,
-          overrides: normalized.overrides.length > 0 ? normalized.overrides : prev.overrides,
-          images: { ...prev.images, ...normalized.images },
-        };
-      }
-      return normalized;
-    }
-    writeCachedOverlay(normalized);
-    return normalized;
-  } catch {
-    return readCachedOverlay() ?? { ok: true, defaultActive: true, overrides: [], images: {} };
-  }
-}
-
-function categoryOrderIndex(name: string): number {
-  const idx = MAIN_CATEGORY_ORDER.indexOf(name);
-  return idx === -1 ? MAIN_CATEGORY_ORDER.length : idx;
-}
-
-function buildIndexedEntry(
-  parentSku: string,
-  parentNaziv: string,
-  varijantaTip: string,
-  kategorija: string,
-  podkategorija: string,
-  podPodkategorija: string,
-  rawVariants: ProductVariant[],
-  imagesMap: Record<string, string>
-): IndexedEntry {
-  let primaryVar = rawVariants[0];
-  for (let i = 1; i < rawVariants.length; i++) {
-    if (rawVariants[i].id < primaryVar.id) {
-      primaryVar = rawVariants[i];
-    }
-  }
-
-  const enriched = rawVariants.map((v) => {
-    const customAt = imagesMap[v.slika_kod] || v.custom_image_at;
-    return customAt ? { ...v, custom_image_at: customAt } : v;
+function indexGroup(g: GroupedProduct): IndexedEntry {
+  const normalizedVariants: ProductVariant[] = (g.variants || []).map((v) => {
+    const iv = Number(v.img_v) || 0;
+    const customAt = v.custom_image_at || (iv > 0 ? String(iv) : undefined);
+    return customAt ? { ...v, img_v: iv || Number(customAt) || 0, custom_image_at: customAt } : v;
   });
 
-  const sorted = sortVariantsNaturally(enriched);
-  const posPrices = sorted.map((v) => v.prodcenad).filter((p) => p > 0);
-  const allPrices = sorted.map((v) => v.prodcenad);
-  const minPrice =
-    posPrices.length > 0
-      ? Math.min(...posPrices)
-      : allPrices.length > 0
-        ? Math.min(...allPrices)
-        : 0;
-  const maxPrice = allPrices.length > 0 ? Math.max(...allPrices) : 0;
+  const pIv = Number(g.primary_img_v) || 0;
+  const pCustomAt =
+    g.primary_custom_image_at || (pIv > 0 ? String(pIv) : undefined);
 
-  const primaryCustomAt =
-    imagesMap[primaryVar.slika_kod] ||
-    imagesMap[sorted[0].slika_kod] ||
-    primaryVar.custom_image_at ||
-    sorted[0].custom_image_at;
-
-  const group: GroupedProduct = {
-    parent_sku: parentSku,
-    parent_naziv: parentNaziv,
-    ima_varijanti: sorted.length > 1 ? 1 : 0,
-    broj_varijanti: sorted.length,
-    varijanta_tip: varijantaTip,
-    min_price: minPrice,
-    max_price: maxPrice,
-    default_sifra: sorted[0].sifra,
-    default_slika_kod: sorted[0].slika_kod,
-    primary_slika_kod: primaryVar.slika_kod,
-    ...(primaryCustomAt ? { primary_custom_image_at: primaryCustomAt } : {}),
-    kategorija,
-    podkategorija,
-    pod_podkategorija: podPodkategorija,
-    ...(sorted[0].opis_mk ? { opis_mk: sorted[0].opis_mk } : {}),
-    variants: sorted,
+  const normalizedGroup: GroupedProduct = {
+    ...g,
+    ...(pCustomAt
+      ? {
+          primary_img_v: pIv || Number(pCustomAt) || 0,
+          primary_custom_image_at: pCustomAt,
+        }
+      : {}),
+    variants: normalizedVariants,
   };
 
   const sifrasLower: string[] = [];
   const parts: string[] = [
-    parentSku,
-    parentNaziv,
-    kategorija,
-    podkategorija,
-    podPodkategorija,
+    normalizedGroup.parent_sku,
+    normalizedGroup.parent_naziv,
+    normalizedGroup.kategorija,
+    normalizedGroup.podkategorija,
+    normalizedGroup.pod_podkategorija,
   ];
-  for (const v of sorted) {
+  let firstId = normalizedVariants[0]?.id ?? 0;
+  for (const v of normalizedVariants) {
+    if (v.id < firstId) firstId = v.id;
     sifrasLower.push(v.sifra.toLowerCase());
     parts.push(v.sifra);
     if (v.slika_kod !== v.sifra) parts.push(v.slika_kod);
-    if (v.naziv_mk !== parentNaziv) parts.push(v.naziv_mk);
+    if (v.naziv_mk !== normalizedGroup.parent_naziv) parts.push(v.naziv_mk);
     if (v.varijanta_vrednost) parts.push(v.varijanta_vrednost);
   }
   const searchRaw = parts.join(' ').toLowerCase();
   const searchLatin = toSimpleLatin(searchRaw);
 
   return {
-    group,
-    kIdx: categoryOrderIndex(kategorija),
-    firstId: primaryVar.id,
-    parentNazivLower: parentNaziv.toLowerCase(),
-    podPodLower: podPodkategorija.toLowerCase(),
+    group: normalizedGroup,
+    kIdx: categoryOrderIndex(normalizedGroup.kategorija),
+    firstId,
+    parentNazivLower: normalizedGroup.parent_naziv.toLowerCase(),
+    podPodLower: normalizedGroup.pod_podkategorija.toLowerCase(),
     searchRaw,
     searchLatin,
     sifrasLower,
@@ -344,157 +181,15 @@ function buildIndexedEntry(
 async function getLoadedCatalog(): Promise<LoadedCatalog> {
   if (loadedCatalogPromise) return loadedCatalogPromise;
 
-  loadedCatalogPromise = Promise.all([getRawCatalog(), fetchOverlay()])
-    .then(([raw, overlay]) => {
-      const overrideById = new Map<number, ProductOverrideRow>();
-      for (const ov of overlay.overrides) {
-        overrideById.set(Number(ov.id), ov);
-      }
-      const imagesMap = overlay.images;
-      const handledOverrideIds = new Set<number>();
-
-      // Mutable map of parent_sku -> metadata + variants list
-      const groupBuckets = new Map<
-        string,
-        {
-          parent_sku: string;
-          parent_naziv: string;
-          varijanta_tip: string;
-          kategorija: string;
-          podkategorija: string;
-          pod_podkategorija: string;
-          variants: ProductVariant[];
-        }
-      >();
-
-      for (const [ps, pn, vt, kIdx, pIdx, ppIdx, rawVars] of raw.items) {
-        const baseKat = raw.k[kIdx] ?? '';
-        const basePod = raw.p[pIdx] ?? '';
-        const basePodPod = raw.pp[ppIdx] ?? '';
-
-        for (const [id, sifra, sk, vv, nm, pr] of rawVars) {
-          const ov = overrideById.get(id);
-          if (ov) {
-            handledOverrideIds.add(id);
-            if (Number(ov.deleted) === 1 || Number(ov.aktiven) !== 1) {
-              continue;
-            }
-            const targetPs = ov.parent_sku || ps;
-            let bucket = groupBuckets.get(targetPs);
-            if (!bucket) {
-              bucket = {
-                parent_sku: targetPs,
-                parent_naziv: ov.parent_naziv || pn,
-                varijanta_tip: ov.varijanta_tip || vt,
-                kategorija: ov.kategorija || baseKat,
-                podkategorija: ov.podkategorija || basePod,
-                pod_podkategorija: ov.pod_podkategorija || basePodPod,
-                variants: [],
-              };
-              groupBuckets.set(targetPs, bucket);
-            } else {
-              bucket.parent_naziv = ov.parent_naziv || bucket.parent_naziv;
-              bucket.kategorija = ov.kategorija || bucket.kategorija;
-              bucket.podkategorija = ov.podkategorija || bucket.podkategorija;
-              bucket.pod_podkategorija =
-                ov.pod_podkategorija || bucket.pod_podkategorija;
-            }
-            const ovSlika = ov.slika_kod || sk || sifra;
-            bucket.variants.push({
-              id,
-              sifra: ov.sifra || sifra,
-              slika_kod: ovSlika,
-              image_filename: `${ovSlika}.webp`,
-              varijanta_vrednost: ov.varijanta_vrednost || '',
-              naziv_mk: ov.naziv_mk || nm || pn,
-              prodcenad: Number(ov.prodcenad) || 0,
-              ...(ov.opis_mk ? { opis_mk: ov.opis_mk } : {}),
-            });
-            continue;
-          }
-
-          // When bulk-deactivated (`defaultActive === false`), only products explicitly
-          // activated in `product_overrides` (aktiven = 1) remain visible on the storefront.
-          if (!overlay.defaultActive) {
-            continue;
-          }
-
-          let bucket = groupBuckets.get(ps);
-          if (!bucket) {
-            bucket = {
-              parent_sku: ps,
-              parent_naziv: pn,
-              varijanta_tip: vt,
-              kategorija: baseKat,
-              podkategorija: basePod,
-              pod_podkategorija: basePodPod,
-              variants: [],
-            };
-            groupBuckets.set(ps, bucket);
-          }
-          const slika = sk || sifra;
-          bucket.variants.push({
-            id,
-            sifra,
-            slika_kod: slika,
-            image_filename: `${slika}.webp`,
-            varijanta_vrednost: vv,
-            naziv_mk: nm || pn,
-            prodcenad: Number(pr) || 0,
-          });
-        }
-      }
-
-      // Append brand-new products created via /admin that weren't in the static snapshot
-      for (const ov of overlay.overrides) {
-        const id = Number(ov.id);
-        if (handledOverrideIds.has(id)) continue;
-        if (Number(ov.deleted) === 1 || Number(ov.aktiven) !== 1) continue;
-        if (!ov.parent_sku || !ov.sifra) continue;
-
-        let bucket = groupBuckets.get(ov.parent_sku);
-        if (!bucket) {
-          bucket = {
-            parent_sku: ov.parent_sku,
-            parent_naziv: ov.parent_naziv || ov.naziv_mk,
-            varijanta_tip: ov.varijanta_tip || '',
-            kategorija: ov.kategorija,
-            podkategorija: ov.podkategorija,
-            pod_podkategorija: ov.pod_podkategorija,
-            variants: [],
-          };
-          groupBuckets.set(ov.parent_sku, bucket);
-        }
-        const ovSlika = ov.slika_kod || ov.sifra;
-        bucket.variants.push({
-          id,
-          sifra: ov.sifra,
-          slika_kod: ovSlika,
-          image_filename: `${ovSlika}.webp`,
-          varijanta_vrednost: ov.varijanta_vrednost || '',
-          naziv_mk: ov.naziv_mk,
-          prodcenad: Number(ov.prodcenad) || 0,
-          ...(ov.opis_mk ? { opis_mk: ov.opis_mk } : {}),
-        });
-      }
-
-      const entries: IndexedEntry[] = [];
+  loadedCatalogPromise = loadPublicCatalogShards()
+    .then(({ meta, groups }) => {
+      const entries: IndexedEntry[] = new Array(groups.length);
       const byParentSku = new Map<string, IndexedEntry>();
       const bySifra = new Map<string, IndexedEntry>();
 
-      for (const b of groupBuckets.values()) {
-        if (b.variants.length === 0) continue;
-        const entry = buildIndexedEntry(
-          b.parent_sku,
-          b.parent_naziv,
-          b.varijanta_tip,
-          b.kategorija,
-          b.podkategorija,
-          b.pod_podkategorija,
-          b.variants,
-          imagesMap
-        );
-        entries.push(entry);
+      for (let i = 0; i < groups.length; i++) {
+        const entry = indexGroup(groups[i]);
+        entries[i] = entry;
         byParentSku.set(entry.group.parent_sku, entry);
         for (const v of entry.group.variants) {
           if (!bySifra.has(v.sifra)) bySifra.set(v.sifra, entry);
@@ -504,14 +199,15 @@ async function getLoadedCatalog(): Promise<LoadedCatalog> {
       entries.sort((a, b) => a.kIdx - b.kIdx || a.firstId - b.firstId);
 
       return {
+        meta,
         entries,
         byParentSku,
         bySifra,
-        hasOverrides: overlay.overrides.length > 0,
         loadedAt: Date.now(),
       };
     })
     .catch((err) => {
+      // Never cache a failed load — let Retry button cleanly re-attempt!
       loadedCatalogPromise = null;
       throw err;
     });
@@ -675,6 +371,12 @@ export async function queryCatalogSuggestions(
     .slice(0, Math.min(24, Math.max(1, limit)))
     .map(({ entry }) => {
       const g = entry.group;
+      const customAt =
+        g.primary_custom_image_at ||
+        g.variants[0]?.custom_image_at ||
+        (g.primary_img_v && g.primary_img_v > 0
+          ? String(g.primary_img_v)
+          : undefined);
       return {
         parent_sku: g.parent_sku,
         parent_naziv: g.parent_naziv,
@@ -682,9 +384,7 @@ export async function queryCatalogSuggestions(
         broj_varijanti: g.broj_varijanti,
         default_sifra: g.default_sifra,
         default_slika_kod: g.primary_slika_kod || g.default_slika_kod,
-        ...(g.primary_custom_image_at
-          ? { custom_image_at: g.primary_custom_image_at }
-          : {}),
+        ...(customAt ? { custom_image_at: customAt } : {}),
         min_price: g.min_price,
         max_price: g.max_price,
         kategorija: g.kategorija,
@@ -711,128 +411,23 @@ export async function queryAllStaticCategories(): Promise<CategoriesResponse> {
 
 export async function queryCatalogCategories(): Promise<CategoriesResponse> {
   const catalog = await getLoadedCatalog();
-  const mainMap = new Map<
-    string,
-    {
-      article_count: number;
-      sku_count: number;
-      subs: Map<
-        string,
-        {
-          article_count: number;
-          sku_count: number;
-          subSubs: Map<string, { article_count: number; sku_count: number }>;
-        }
-      >;
-    }
-  >();
-
-  let totalArticles = 0;
-  let totalSkus = 0;
-
-  for (const entry of catalog.entries) {
-    const g = entry.group;
-    const skuCnt = g.variants.length;
-    totalArticles += 1;
-    totalSkus += skuCnt;
-
-    let mainEntry = mainMap.get(g.kategorija);
-    if (!mainEntry) {
-      mainEntry = { article_count: 0, sku_count: 0, subs: new Map() };
-      mainMap.set(g.kategorija, mainEntry);
-    }
-    mainEntry.article_count += 1;
-    mainEntry.sku_count += skuCnt;
-
-    let subEntry = mainEntry.subs.get(g.podkategorija);
-    if (!subEntry) {
-      subEntry = { article_count: 0, sku_count: 0, subSubs: new Map() };
-      mainEntry.subs.set(g.podkategorija, subEntry);
-    }
-    subEntry.article_count += 1;
-    subEntry.sku_count += skuCnt;
-
-    const ss = subEntry.subSubs.get(g.pod_podkategorija) ?? {
-      article_count: 0,
-      sku_count: 0,
-    };
-    ss.article_count += 1;
-    ss.sku_count += skuCnt;
-    subEntry.subSubs.set(g.pod_podkategorija, ss);
-  }
-
-  const categories: MainCategoryNode[] = Array.from(mainMap.entries())
-    .sort(
-      (a, b) =>
-        categoryOrderIndex(a[0]) - categoryOrderIndex(b[0]) ||
-        b[1].article_count - a[1].article_count
-    )
-    .map(([name, mainEntry]) => ({
-      name,
-      article_count: mainEntry.article_count,
-      sku_count: mainEntry.sku_count,
-      count: mainEntry.article_count,
-      children: Array.from(mainEntry.subs.entries())
-        .sort(
-          (a, b) =>
-            b[1].article_count - a[1].article_count ||
-            b[1].sku_count - a[1].sku_count ||
-            a[0].localeCompare(b[0], 'mk')
-        )
-        .map(([subName, subEntry]) => ({
-          name: subName,
-          article_count: subEntry.article_count,
-          sku_count: subEntry.sku_count,
-          count: subEntry.article_count,
-          children: Array.from(subEntry.subSubs.entries())
-            .sort(
-              (a, b) =>
-                b[1].article_count - a[1].article_count ||
-                b[1].sku_count - a[1].sku_count ||
-                a[0].localeCompare(b[0], 'mk')
-            )
-            .map(([ssName, ssCounts]) => ({
-              name: ssName,
-              article_count: ssCounts.article_count,
-              sku_count: ssCounts.sku_count,
-              count: ssCounts.article_count,
-            })),
-        })),
-    }));
-
   return {
-    total_parent_articles: totalArticles,
-    total_skus: totalSkus,
-    total_products: totalArticles,
-    categories,
+    total_parent_articles: catalog.meta.activeArticles,
+    total_skus: catalog.meta.activeSkus,
+    total_products: catalog.meta.activeArticles,
+    categories: catalog.meta.categories ?? [],
   };
-}
-
-function buildFallbackOpisMk(
-  naziv: string,
-  kategorija: string,
-  podkategorija: string,
-  podPodkategorija: string,
-  varijanta?: string
-): string {
-  const cleanName = naziv.replace(/\s+/g, ' ').trim();
-  const dim = varijanta ? ` (${varijanta})` : '';
-  if (kategorija === 'Наши производи') {
-    return `${cleanName}${dim} — префабрикуван бетонски производ од сопствено производство на ВИВА ПРОМ, наменет за дворно уредување, оградување или градежни работи.`;
-  }
-  const catLabel = podPodkategorija || podkategorija || kategorija;
-  return `${cleanName}${dim} од категоријата ${catLabel}. Квалитетен артикл наменет за домашна и професионална употреба.`;
 }
 
 export async function queryCatalogProductByParentSku(
   parentSku: string,
   signal?: AbortSignal
 ): Promise<{ ok: true; product: GroupedProduct }> {
-  // 1. Try indexed live D1 endpoint first (reads only 1-5 rows by parent_sku index)
+  // 1. Direct single-shard API endpoint (0 D1 reads, instant even before full catalog hydration!)
   try {
     const res = await fetch(
       `/api/products/${encodeURIComponent(parentSku)}`,
-      { signal }
+      { signal, cache: 'no-store' }
     );
     if (res.ok) {
       const data = (await res.json()) as { ok: true; product: GroupedProduct };
@@ -840,36 +435,17 @@ export async function queryCatalogProductByParentSku(
     }
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    // Fall through cleanly to zero-D1 static catalog
   }
 
-  // 2. Zero-D1 fallback from cached static catalog
+  // 2. Fallback to already-hydrated browser shards
   const catalog = await getLoadedCatalog();
   const entry = catalog.byParentSku.get(parentSku) ?? catalog.bySifra.get(parentSku);
   if (!entry) {
     throw new Error('Артиклот не е пронајден.');
   }
 
-  const g = entry.group;
-  const variantsWithDesc: ProductVariant[] = g.variants.map((v) => ({
-    ...v,
-    opis_mk:
-      v.opis_mk ||
-      buildFallbackOpisMk(
-        v.naziv_mk,
-        g.kategorija,
-        g.podkategorija,
-        g.pod_podkategorija,
-        v.varijanta_vrednost
-      ),
-  }));
-
   return {
     ok: true,
-    product: {
-      ...g,
-      opis_mk: variantsWithDesc[0]?.opis_mk || g.opis_mk || '',
-      variants: variantsWithDesc,
-    },
+    product: entry.group,
   };
 }

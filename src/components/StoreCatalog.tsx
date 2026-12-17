@@ -138,6 +138,8 @@ function GroupedProductCard({
           <ProductImage
             slikaKod={activeVariant.slika_kod}
             fallbackSlikaKod={group.primary_slika_kod || group.default_slika_kod}
+            imgV={activeVariant.img_v}
+            fallbackImgV={group.primary_img_v}
             customImageAt={activeVariant.custom_image_at}
             fallbackCustomImageAt={group.primary_custom_image_at}
             sifra={activeVariant.sifra}

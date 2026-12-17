@@ -5,10 +5,13 @@ import {
   stripControlChars,
 } from './_security';
 import {
-  computePriceShardKey,
-  fetchStaticAssetJson,
-  isD1QuotaError,
-} from './_shared/catalogFallback';
+  hasCatalogStore,
+  isValidShardId,
+  readCatalogJson,
+  type ShardSkuRecord,
+  type SifraShardIndex,
+} from './_r2Catalog';
+import { isD1QuotaError } from './_shared/catalogFallback';
 import { dispatchOrderNotifications } from './_shared/notifications';
 import {
   ALLOWED_DELIVERY_METHODS,
@@ -215,50 +218,63 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       }
     }
 
-    // 6. Look up EVERY ordered `sifra` authoritatively in D1 `products` (with tiny static price shard fallback on D1 quota)
+    // 5b. Check D1 fake-order blocklist (`blocked_contacts` by phone digits or email)
+    try {
+      const blocked = await context.env.DB.prepare(
+        `SELECT id FROM blocked_contacts
+         WHERE contact_value = ? OR contact_value = ? OR contact_value = ?
+         LIMIT 1`
+      )
+        .bind(phoneDigits, phone.trim(), customer_email.toLowerCase())
+        .first<{ id: number }>();
+      if (blocked) {
+        return errorResponse(
+          'Нарачката не може да се процесира. Контактирајте нè телефонски на +389 77 791 000.',
+          403
+        );
+      }
+    } catch {
+      // Non-fatal if blocked_contacts table is absent or D1 quota reached
+    }
+
+    // 6. Look up EVERY ordered `sifra` authoritatively in R2/KV shards (0 D1 product reads!)
     const uniqueSifras = Array.from(new Set(requestedItems.map((i) => i.sifra)));
     const dbBySifra = new Map<string, ProductLookupRow>();
 
-    try {
-      const placeholders = uniqueSifras.map(() => '?').join(', ');
-      const lookupRes = await context.env.DB.prepare(
-        `SELECT sifra, naziv_mk, varijanta_vrednost, prodcenad
-         FROM products
-         WHERE aktiven = 1 AND sifra IN (${placeholders})`
-      )
-        .bind(...uniqueSifras)
-        .all<ProductLookupRow>();
+    if (!hasCatalogStore(context.env)) {
+      return errorResponse('Складиштето за каталог не е поврзано.', 503);
+    }
 
-      for (const row of lookupRes.results ?? []) {
-        if (!dbBySifra.has(row.sifra)) {
-          dbBySifra.set(row.sifra, row);
-        }
+    const idxRes = await readCatalogJson<SifraShardIndex>(
+      context.env,
+      'sifra_index.json'
+    );
+    const sifraIndex = idxRes?.data ?? {};
+
+    const neededShards = new Set<string>();
+    for (const sifra of uniqueSifras) {
+      const sid = sifraIndex[sifra] || sifraIndex[sifra.toLowerCase()];
+      if (sid && isValidShardId(sid)) {
+        neededShards.add(sid);
       }
-    } catch (lookupErr) {
-      if (!isD1QuotaError(lookupErr)) throw lookupErr;
-      console.warn('Order SKU lookup D1 quota fallback to static price shards');
-      const neededShards = Array.from(
-        new Set(uniqueSifras.map((s) => computePriceShardKey(s)))
-      );
+    }
+
+    if (neededShards.size > 0) {
       const loadedShards = await Promise.all(
-        neededShards.map((sk) =>
-          fetchStaticAssetJson<Record<string, [number, string, string]>>(
-            context.env,
-            context.request.url,
-            `/data/prices-${sk}.json`
-          )
+        Array.from(neededShards).map((sid) =>
+          readCatalogJson<ShardSkuRecord[]>(context.env, `shards/${sid}.json`)
         )
       );
+      const wantedSet = new Set(uniqueSifras);
       for (const shard of loadedShards) {
-        if (!shard) continue;
-        for (const sifra of uniqueSifras) {
-          const entry = shard[sifra];
-          if (entry && !dbBySifra.has(sifra)) {
-            dbBySifra.set(sifra, {
-              sifra,
-              prodcenad: entry[0],
-              naziv_mk: entry[1],
-              varijanta_vrednost: entry[2] || '',
+        for (const row of shard?.data ?? []) {
+          if (Number(row.aktiven) !== 1) continue;
+          if (wantedSet.has(row.sifra) && !dbBySifra.has(row.sifra)) {
+            dbBySifra.set(row.sifra, {
+              sifra: row.sifra,
+              naziv_mk: row.naziv_mk,
+              varijanta_vrednost: row.varijanta_vrednost || '',
+              prodcenad: Number(row.prodcenad),
             });
           }
         }

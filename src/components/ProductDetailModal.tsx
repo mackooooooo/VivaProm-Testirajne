@@ -207,6 +207,8 @@ export function ProductDetailModal({
                 fallbackSlikaKod={
                   effectiveGroup.primary_slika_kod || effectiveGroup.default_slika_kod
                 }
+                imgV={activeVariant.img_v}
+                fallbackImgV={effectiveGroup.primary_img_v}
                 customImageAt={activeVariant.custom_image_at}
                 fallbackCustomImageAt={effectiveGroup.primary_custom_image_at}
                 sifra={activeVariant.sifra}

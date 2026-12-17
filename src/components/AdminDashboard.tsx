@@ -514,6 +514,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
         webpBlob
       );
       const versionTs = uploaded.updatedAt || String(Date.now());
+      const versionNum = Number(versionTs) || Date.now();
       setImageCacheBust((prev) => ({
         ...prev,
         [product.slika_kod]: Date.now(),
@@ -521,7 +522,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
       setProducts((prev) =>
         prev.map((p) =>
           p.slika_kod === product.slika_kod
-            ? { ...p, custom_image_at: versionTs, image_status: 'verified' }
+            ? { ...p, img_v: versionNum, custom_image_at: versionTs, image_status: 'verified' }
             : p.fallback_slika_kod === product.slika_kod
               ? { ...p, fallback_custom_image_at: versionTs, image_status: 'verified' }
               : p
@@ -1668,6 +1669,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                                 <ProductImage
                                   slikaKod={product.slika_kod}
                                   fallbackSlikaKod={product.fallback_slika_kod}
+                                  imgV={product.img_v}
                                   customImageAt={product.custom_image_at}
                                   fallbackCustomImageAt={product.fallback_custom_image_at}
                                   sifra={product.sifra}
@@ -2044,7 +2046,8 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
               varijanta_tip: values.varijanta_tip,
               varijanta_vrednost: values.varijanta_vrednost,
               opis_mk: values.opis_mk,
-              aktiven: values.aktiven,
+              aktiven: values.activate_all_variants ? 1 : values.aktiven,
+              activate_all_variants: Boolean(values.activate_all_variants),
             });
 
             let updatedProduct = res.product;
@@ -2055,8 +2058,10 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                 webpBlob
               );
               const versionTs = uploaded.updatedAt || String(Date.now());
+              const versionNum = Number(versionTs) || Date.now();
               updatedProduct = {
                 ...updatedProduct,
+                img_v: versionNum,
                 custom_image_at: versionTs,
                 image_status: 'verified',
               };
@@ -2074,7 +2079,14 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
               [editingProduct.id]: String(updatedProduct.prodcenad),
             }));
             setEditingProduct(null);
-            flashProductToast(`Артиклот ${updatedProduct.sifra} е ажуриран.`);
+            if (values.activate_all_variants) {
+              flashProductToast(
+                `Артиклот ${updatedProduct.sifra} и сите негови димензии се активирани и ажурирани.`
+              );
+              loadProducts();
+            } else {
+              flashProductToast(`Артиклот ${updatedProduct.sifra} е ажуриран.`);
+            }
             loadStats();
           }}
         />
@@ -2247,6 +2259,7 @@ interface ProductFormModalProps {
       varijanta_tip?: string;
       varijanta_vrednost?: string;
       opis_mk?: string;
+      activate_all_variants?: boolean;
     },
     imageFile?: File | null
   ) => Promise<void>;
@@ -2297,6 +2310,7 @@ function ProductFormModal({
   );
   const [opisMk, setOpisMk] = useState(initial?.opis_mk || '');
   const [aktiven, setAktiven] = useState<number>(initial?.aktiven ?? 1);
+  const [activateAllVariants, setActivateAllVariants] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -2337,7 +2351,10 @@ function ProductFormModal({
           kategorija,
           podkategorija,
           pod_podkategorija: podPodkategorija,
-          aktiven,
+          aktiven: activateAllVariants ? 1 : aktiven,
+          activate_all_variants: Boolean(
+            initial && (initial.broj_varijanti ?? 1) > 1 && activateAllVariants
+          ),
           parent_sku: !initial && isVariantMode ? parentSku.trim() || undefined : undefined,
           varijanta_tip:
             isVariantMode || initial?.varijanta_tip ? varijantaTip.trim() : '',
@@ -2600,15 +2617,41 @@ function ProductFormModal({
             />
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={aktiven === 1}
-              onChange={(e) => setAktiven(e.target.checked ? 1 : 0)}
-              className="accent-[#2563EB]"
-            />
-            <span>Активен артикл (видлив во продавницата)</span>
-          </label>
+          <div className="space-y-2">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="modal-active-checkbox"
+                checked={aktiven === 1}
+                onChange={(e) => {
+                  const next = e.target.checked ? 1 : 0;
+                  setAktiven(next);
+                  if (next === 0) setActivateAllVariants(false);
+                }}
+                className="accent-[#2563EB]"
+              />
+              <span>Активен артикл (видлив во продавницата)</span>
+            </label>
+
+            {initial && (initial.broj_varijanti ?? 1) > 1 && (
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#1B365D] cursor-pointer pl-0.5">
+                <input
+                  type="checkbox"
+                  data-testid="modal-activate-all-variants"
+                  checked={activateAllVariants}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setActivateAllVariants(next);
+                    if (next) setAktiven(1);
+                  }}
+                  className="accent-[#2563EB]"
+                />
+                <span>
+                  Активирај ги сите димензии на овој артикл ({initial.broj_varijanti} варијанти)
+                </span>
+              </label>
+            )}
+          </div>
 
           {error && (
             <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700">
