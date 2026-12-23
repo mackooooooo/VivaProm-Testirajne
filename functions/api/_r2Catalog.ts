@@ -138,13 +138,11 @@ export function isValidShardId(id: string): boolean {
 }
 
 export function hasCatalogStore(env: Env): boolean {
-  return Boolean(env.DATA || env.DATA_KV);
+  return Boolean(env.DATA);
 }
 
-export function getCatalogStorageBackend(env: Env): 'r2' | 'kv' | 'none' {
-  if (env.DATA) return 'r2';
-  if (env.DATA_KV) return 'kv';
-  return 'none';
+export function getCatalogStorageBackend(env: Env): 'r2' | 'none' {
+  return env.DATA ? 'r2' : 'none';
 }
 
 export function normalizeImageStatus(val?: string): ImageStatusType {
@@ -160,49 +158,29 @@ export function normalizeImageStatus(val?: string): ImageStatusType {
 }
 
 // ---------------------------------------------------------------------------
-// Low-level R2-first / KV-automatic storage helpers
+// Low-level pure Cloudflare R2 storage helpers (`env.DATA` private bucket)
 // ---------------------------------------------------------------------------
 
 export async function readCatalogJson<T>(
   env: Env,
   key: string
 ): Promise<{ data: T; etag?: string } | null> {
-  if (env.DATA) {
-    const obj = await env.DATA.get(key);
-    if (!obj) return null;
-    const text = await obj.text();
-    return { data: JSON.parse(text) as T, etag: obj.etag };
-  }
-  if (env.DATA_KV) {
-    const text = await env.DATA_KV.get(key, 'text');
-    if (text === null) return null;
-    return { data: JSON.parse(text) as T };
-  }
-  return null;
+  if (!env.DATA) return null;
+  const obj = await env.DATA.get(key);
+  if (!obj) return null;
+  const text = await obj.text();
+  return { data: JSON.parse(text) as T, etag: obj.etag };
 }
 
 export async function readCatalogRawText(
   env: Env,
   key: string,
-  versionHint?: string | null
+  _versionHint?: string | null
 ): Promise<{ body: ReadableStream | string; etag?: string } | null> {
-  if (env.DATA) {
-    const obj = await env.DATA.get(key);
-    if (!obj) return null;
-    return { body: obj.body, etag: obj.etag };
-  }
-  if (env.DATA_KV) {
-    // On KV, try versioned key first (never negatively/stally cached across POPs!)
-    if (versionHint && /^\d{1,20}$/.test(versionHint)) {
-      const vKey = `${key}.v${versionHint}`;
-      const vText = await env.DATA_KV.get(vKey, 'text');
-      if (vText !== null) return { body: vText };
-    }
-    const text = await env.DATA_KV.get(key, 'text');
-    if (text === null) return null;
-    return { body: text };
-  }
-  return null;
+  if (!env.DATA) return null;
+  const obj = await env.DATA.get(key);
+  if (!obj) return null;
+  return { body: obj.body, etag: obj.etag };
 }
 
 export async function writeCatalogJson(
@@ -211,32 +189,20 @@ export async function writeCatalogJson(
   value: unknown,
   options?: {
     etagMatches?: string;
-    kvVersionKey?: string;
   }
 ): Promise<boolean> {
+  if (!env.DATA) {
+    throw new Error('R2 складиштето (DATA) не е поврзано.');
+  }
   const payload = JSON.stringify(value);
-  if (env.DATA) {
-    const putOpts: R2PutOptions = {
-      httpMetadata: { contentType: 'application/json; charset=utf-8' },
-    };
-    if (options?.etagMatches) {
-      putOpts.onlyIf = { etagMatches: options.etagMatches };
-    }
-    const res = await env.DATA.put(key, payload, putOpts);
-    return res !== null;
+  const putOpts: R2PutOptions = {
+    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+  };
+  if (options?.etagMatches) {
+    putOpts.onlyIf = { etagMatches: options.etagMatches };
   }
-  if (env.DATA_KV) {
-    const writes: Promise<void>[] = [env.DATA_KV.put(key, payload)];
-    if (options?.kvVersionKey) {
-      // Versioned KV key expires after 7 days; gives 0ms globally consistent reads on new versions!
-      writes.push(
-        env.DATA_KV.put(options.kvVersionKey, payload, { expirationTtl: 7 * 86400 })
-      );
-    }
-    await Promise.all(writes);
-    return true;
-  }
-  throw new Error('Catalog storage (DATA / DATA_KV) is not configured.');
+  const res = await env.DATA.put(key, payload, putOpts);
+  return res !== null;
 }
 
 // ---------------------------------------------------------------------------
@@ -690,19 +656,7 @@ export async function mutateShardWithRetry<TResult>(
     const preMetaRes = await readCatalogJson<CatalogMeta>(env, 'catalog_meta.json');
     const prevShardVer = Number(preMetaRes?.data?.shardVersions?.[shardId] ?? 0);
 
-    // On KV, prefer the immutable versioned shard key from catalog_meta.json so two
-    // back-to-back edits (e.g. PATCH + upload-image within 50ms) NEVER overwrite each other!
-    let loaded: { data: ShardSkuRecord[]; etag?: string } | null = null;
-    if (!env.DATA && env.DATA_KV && prevShardVer > 0) {
-      loaded = await readCatalogJson<ShardSkuRecord[]>(
-        env,
-        `${shardKey}.v${prevShardVer}`
-      );
-    }
-    if (!loaded) {
-      loaded = await readCatalogJson<ShardSkuRecord[]>(env, shardKey);
-    }
-
+    const loaded = await readCatalogJson<ShardSkuRecord[]>(env, shardKey);
     const rows = loaded ? [...loaded.data] : [];
     const { changed, result, indexUpdates } = mutator(rows);
 
@@ -713,7 +667,6 @@ export async function mutateShardWithRetry<TResult>(
     const nextShardVer = Math.max(Date.now(), prevShardVer + 1);
     const ok = await writeCatalogJson(env, shardKey, rows, {
       etagMatches: loaded?.etag,
-      kvVersionKey: `${shardKey}.v${nextShardVer}`,
     });
 
     if (!ok) {
@@ -723,9 +676,7 @@ export async function mutateShardWithRetry<TResult>(
 
     // Rebuild ONLY this shard's public active groups + stats
     const publicGroups = buildPublicShardGroups(rows);
-    await writeCatalogJson(env, publicShardKey, publicGroups, {
-      kvVersionKey: `${publicShardKey}.v${nextShardVer}`,
-    });
+    await writeCatalogJson(env, publicShardKey, publicGroups);
 
     // Update sifra_index.json ONLY if a sifra / slika_kod / id was added, renamed, or deleted
     if (
@@ -733,25 +684,31 @@ export async function mutateShardWithRetry<TResult>(
       ((indexUpdates.set && Object.keys(indexUpdates.set).length > 0) ||
         (indexUpdates.remove && indexUpdates.remove.length > 0))
     ) {
-      const idxRes = await readCatalogJson<SifraShardIndex>(
-        env,
-        'sifra_index.json'
-      );
-      const index: SifraShardIndex = idxRes ? { ...idxRes.data } : {};
-      for (const delKey of indexUpdates.remove ?? []) {
-        delete index[delKey];
+      for (let idxTry = 0; idxTry < 3; idxTry++) {
+        const idxRes = await readCatalogJson<SifraShardIndex>(
+          env,
+          'sifra_index.json'
+        );
+        const index: SifraShardIndex = idxRes ? { ...idxRes.data } : {};
+        for (const delKey of indexUpdates.remove ?? []) {
+          delete index[delKey];
+        }
+        for (const [k, v] of Object.entries(indexUpdates.set ?? {})) {
+          index[k] = v;
+        }
+        const saved = await writeCatalogJson(env, 'sifra_index.json', index, {
+          etagMatches: idxRes?.etag,
+        });
+        if (saved) break;
       }
-      for (const [k, v] of Object.entries(indexUpdates.set ?? {})) {
-        index[k] = v;
-      }
-      await writeCatalogJson(env, 'sifra_index.json', index);
     }
 
-    // Incrementally update catalog_meta.json (recomputes ONLY this shard's stats!)
-    const metaRes =
-      (await readCatalogJson<CatalogMeta>(env, 'catalog_meta.json')) || preMetaRes;
+    // Incrementally update catalog_meta.json with R2 ETag retry (recomputes ONLY this shard's stats!)
     let nextMeta: CatalogMeta | null = null;
-    if (metaRes?.data) {
+    for (let metaTry = 0; metaTry < 3; metaTry++) {
+      const metaRes =
+        (await readCatalogJson<CatalogMeta>(env, 'catalog_meta.json')) || preMetaRes;
+      if (!metaRes?.data) break;
       const prevMeta = metaRes.data;
       const nextShardStats: Record<string, ShardStatsSummary> = {
         ...(prevMeta.shardStats || {}),
@@ -767,7 +724,10 @@ export async function mutateShardWithRetry<TResult>(
         ...(prevMeta.publicShardVersions || {}),
         [shardId]: nextShardVer,
       };
-      await writeCatalogJson(env, 'catalog_meta.json', nextMeta);
+      const saved = await writeCatalogJson(env, 'catalog_meta.json', nextMeta, {
+        etagMatches: metaRes.etag,
+      });
+      if (saved) break;
     }
 
     return { result, meta: nextMeta };
@@ -810,7 +770,7 @@ export async function resolveShardForIdentifier(
 }
 
 // ---------------------------------------------------------------------------
-// Binary image storage helper (R2 IMAGES -> KV DATA_KV -> null for D1 fallback)
+// Pure R2 binary image storage helper (`env.IMAGES` public bucket)
 // ---------------------------------------------------------------------------
 
 export async function putUploadedProductImage(
@@ -818,30 +778,17 @@ export async function putUploadedProductImage(
   slikaKod: string,
   bytes: Uint8Array,
   mimeType: string,
-  imgV: number
-): Promise<'r2' | 'kv' | null> {
+  _imgV: number
+): Promise<'r2' | null> {
+  if (!env.IMAGES) return null;
   const key = `${slikaKod}.webp`;
-  if (env.IMAGES) {
-    await env.IMAGES.put(key, bytes, {
-      httpMetadata: {
-        contentType: mimeType,
-        cacheControl: 'public, max-age=31536000, immutable',
-      },
-    });
-    return 'r2';
-  }
-  if (env.DATA_KV) {
-    const meta = { contentType: mimeType, img_v: imgV };
-    // Store both canonical latest key AND immutable versioned key (0ms instant read across all POPs!)
-    await Promise.all([
-      env.DATA_KV.put(`img:${key}`, bytes, { metadata: meta }),
-      env.DATA_KV.put(`img:${slikaKod}.v${imgV}.webp`, bytes, {
-        metadata: meta,
-      }),
-    ]);
-    return 'kv';
-  }
-  return null;
+  await env.IMAGES.put(key, bytes, {
+    httpMetadata: {
+      contentType: mimeType,
+      cacheControl: 'public, max-age=31536000, immutable',
+    },
+  });
+  return 'r2';
 }
 
 export async function getUploadedProductImage(
@@ -853,127 +800,469 @@ export async function getUploadedProductImage(
   contentType: string;
   etag: string;
 } | null> {
+  if (!env.IMAGES) return null;
   const key = `${slikaKod}.webp`;
-  if (env.IMAGES) {
-    const obj = await env.IMAGES.get(key);
-    if (obj) {
-      return {
-        body: obj.body,
-        contentType: obj.httpMetadata?.contentType || 'image/webp',
-        etag: obj.httpEtag || `W/"${slikaKod}-${versionParam || '1'}"`,
-      };
-    }
-  }
-  if (env.DATA_KV) {
-    // Prefer immutable versioned key if ?v= matches -> guarantees 0ms fresh image after upload!
-    if (versionParam && /^\d{1,20}$/.test(versionParam)) {
-      const verRes = await env.DATA_KV.getWithMetadata<{
-        contentType?: string;
-        img_v?: number;
-      }>(`img:${slikaKod}.v${versionParam}.webp`, 'arrayBuffer');
-      if (verRes.value && verRes.value.byteLength > 0) {
-        return {
-          body: verRes.value,
-          contentType: verRes.metadata?.contentType || 'image/webp',
-          etag: `W/"${slikaKod}-${verRes.metadata?.img_v || versionParam}"`,
-        };
-      }
-    }
-    const latestRes = await env.DATA_KV.getWithMetadata<{
-      contentType?: string;
-      img_v?: number;
-    }>(`img:${key}`, 'arrayBuffer');
-    if (latestRes.value && latestRes.value.byteLength > 0) {
-      return {
-        body: latestRes.value,
-        contentType: latestRes.metadata?.contentType || 'image/webp',
-        etag: `W/"${slikaKod}-${latestRes.metadata?.img_v || '1'}"`,
-      };
-    }
-  }
-  return null;
+  const obj = await env.IMAGES.get(key);
+  if (!obj) return null;
+  return {
+    body: obj.body,
+    contentType: obj.httpMetadata?.contentType || 'image/webp',
+    etag: obj.httpEtag || `W/"${slikaKod}-${versionParam || '1'}"`,
+  };
 }
 
 export async function deleteUploadedProductImage(
   env: Env,
   slikaKod: string,
-  imgV?: number
+  _imgV?: number
 ): Promise<void> {
-  const key = `${slikaKod}.webp`;
-  if (env.IMAGES) {
-    await env.IMAGES.delete(key).catch(() => null);
-  }
-  if (env.DATA_KV) {
-    await env.DATA_KV.delete(`img:${key}`).catch(() => null);
-    if (imgV && imgV > 0) {
-      await env.DATA_KV.delete(`img:${slikaKod}.v${imgV}.webp`).catch(() => null);
-    }
-  }
+  if (!env.IMAGES) return;
+  await env.IMAGES.delete(`${slikaKod}.webp`).catch(() => null);
 }
 
 // ---------------------------------------------------------------------------
-// D1-quota resilience helpers for Orders & Quotes (only used if D1 hits quota)
+// Pure R2 Orders, Inquiries & Blocked Contacts storage (`env.DATA` private bucket)
 // ---------------------------------------------------------------------------
 
-export interface FallbackOrderRecord {
-  id: number;
+export interface R2OrderRecord {
+  id: string;
   customer_name: string;
   customer_email: string;
   phone: string;
   address: string;
   note: string;
+  delivery_method?: string;
+  payment_method?: string;
   items_json: string;
+  items: Array<{
+    sifra: string;
+    naziv_mk: string;
+    varijanta_vrednost?: string;
+    qty: number;
+    prodcenad: number;
+  }>;
   total_mkd: number;
   status: string;
   created_at: string;
 }
 
-export interface FallbackQuoteRecord {
-  id: number;
+export interface R2InquiryRecord {
+  id: string;
   reference: string;
   customer_name: string;
   phone: string;
   email: string;
   delivery_place: string;
   materials_list: string;
+  photo_key: string;
   has_photo: boolean;
   photo_url: string;
   status: string;
   created_at: string;
 }
 
-export async function readFallbackOrders(env: Env): Promise<FallbackOrderRecord[]> {
-  if (!hasCatalogStore(env)) return [];
-  const res = await readCatalogJson<FallbackOrderRecord[]>(env, 'orders_fallback.json').catch(
-    () => null
+export interface BlockedContactRecord {
+  id: string;
+  phone: string;
+  email: string;
+  ip: string;
+  reason: string;
+  created_at: string;
+}
+
+const ORDERS_INDEX_KEY = 'orders/index.json';
+const ORDERS_ITEMS_PREFIX = 'orders/items/';
+const INQUIRIES_INDEX_KEY = 'inquiries/index.json';
+const INQUIRIES_ITEMS_PREFIX = 'inquiries/items/';
+const BLOCKED_CONTACTS_KEY = 'security/blocked_contacts.json';
+
+function randomBase32(length: number): string {
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
+}
+
+export function generateSortableOrderId(now: Date = new Date()): string {
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  return `VP-${y}${m}${d}-${randomBase32(6)}`;
+}
+
+export function generateSortableInquiryId(now: Date = new Date()): string {
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  return `INQ-${y}${m}${d}-${randomBase32(6)}`;
+}
+
+export function sortByNewestCreatedAt<T extends { created_at?: string; id: string }>(
+  list: T[]
+): T[] {
+  return [...list].sort((a, b) => {
+    const cmp = String(b.created_at || '').localeCompare(String(a.created_at || ''));
+    if (cmp !== 0) return cmp;
+    return String(b.id).localeCompare(String(a.id));
+  });
+}
+
+export async function rebuildOrdersIndexFromItems(env: Env): Promise<R2OrderRecord[]> {
+  if (!env.DATA) return [];
+  const listed = await env.DATA.list({ prefix: ORDERS_ITEMS_PREFIX, limit: 500 });
+  const records: R2OrderRecord[] = [];
+  for (const obj of listed.objects) {
+    if (!obj.key.endsWith('.json')) continue;
+    const item = await readCatalogJson<R2OrderRecord>(env, obj.key).catch(() => null);
+    if (item?.data && item.data.id) {
+      records.push(item.data);
+    }
+  }
+  const sorted = sortByNewestCreatedAt(records).slice(0, 500);
+  await writeCatalogJson(env, ORDERS_INDEX_KEY, sorted).catch(() => null);
+  return sorted;
+}
+
+export async function listR2Orders(env: Env): Promise<R2OrderRecord[]> {
+  if (!env.DATA) return [];
+  const idx = await readCatalogJson<R2OrderRecord[]>(env, ORDERS_INDEX_KEY);
+  if (idx && Array.isArray(idx.data)) {
+    return sortByNewestCreatedAt(idx.data);
+  }
+  return rebuildOrdersIndexFromItems(env);
+}
+
+export async function getR2Order(
+  env: Env,
+  orderId: string
+): Promise<R2OrderRecord | null> {
+  if (!env.DATA) return null;
+  const res = await readCatalogJson<R2OrderRecord>(
+    env,
+    `${ORDERS_ITEMS_PREFIX}${orderId}.json`
   );
+  return res?.data ?? null;
+}
+
+export async function createR2Order(
+  env: Env,
+  order: R2OrderRecord
+): Promise<void> {
+  if (!env.DATA) {
+    throw new Error('R2 складиштето (DATA) не е поврзано.');
+  }
+  // 1. Write full immutable order item document first
+  await writeCatalogJson(env, `${ORDERS_ITEMS_PREFIX}${order.id}.json`, order);
+
+  // 2. Append summary entry to orders/index.json using R2 ETag optimistic concurrency (3 retries)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const idx = await readCatalogJson<R2OrderRecord[]>(env, ORDERS_INDEX_KEY);
+    const current = Array.isArray(idx?.data) ? [...idx.data] : [];
+    const next = sortByNewestCreatedAt([
+      order,
+      ...current.filter((o) => String(o.id) !== String(order.id)),
+    ]).slice(0, 500);
+    const ok = await writeCatalogJson(env, ORDERS_INDEX_KEY, next, {
+      etagMatches: idx?.etag,
+    });
+    if (ok) return;
+  }
+  throw new Error('Конфликт при зачувување на нарачката. Обидете се повторно.');
+}
+
+export async function updateR2OrderStatus(
+  env: Env,
+  orderId: string,
+  status: string
+): Promise<R2OrderRecord | null> {
+  if (!env.DATA) return null;
+  const itemKey = `${ORDERS_ITEMS_PREFIX}${orderId}.json`;
+  const existing = await readCatalogJson<R2OrderRecord>(env, itemKey);
+  if (!existing?.data) return null;
+
+  const updated: R2OrderRecord = { ...existing.data, status };
+  await writeCatalogJson(env, itemKey, updated);
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const idx = await readCatalogJson<R2OrderRecord[]>(env, ORDERS_INDEX_KEY);
+    const list = Array.isArray(idx?.data) ? [...idx.data] : [];
+    let found = false;
+    const next = list.map((o) => {
+      if (String(o.id) === String(orderId)) {
+        found = true;
+        return { ...o, status };
+      }
+      return o;
+    });
+    if (!found) next.unshift(updated);
+    const ok = await writeCatalogJson(
+      env,
+      ORDERS_INDEX_KEY,
+      sortByNewestCreatedAt(next).slice(0, 500),
+      { etagMatches: idx?.etag }
+    );
+    if (ok) break;
+  }
+
+  return updated;
+}
+
+export async function deleteR2Order(
+  env: Env,
+  orderId: string
+): Promise<boolean> {
+  if (!env.DATA) return false;
+  const itemKey = `${ORDERS_ITEMS_PREFIX}${orderId}.json`;
+  const existing = await env.DATA.head(itemKey);
+
+  let existedInIndex = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const idx = await readCatalogJson<R2OrderRecord[]>(env, ORDERS_INDEX_KEY);
+    const list = Array.isArray(idx?.data) ? idx.data : [];
+    const next = list.filter((o) => String(o.id) !== String(orderId));
+    if (next.length !== list.length) {
+      existedInIndex = true;
+      const ok = await writeCatalogJson(env, ORDERS_INDEX_KEY, next, {
+        etagMatches: idx?.etag,
+      });
+      if (ok) break;
+    } else {
+      break;
+    }
+  }
+
+  if (existing) {
+    await env.DATA.delete(itemKey);
+    return true;
+  }
+  return existedInIndex;
+}
+
+export async function rebuildInquiriesIndexFromItems(
+  env: Env
+): Promise<R2InquiryRecord[]> {
+  if (!env.DATA) return [];
+  const listed = await env.DATA.list({ prefix: INQUIRIES_ITEMS_PREFIX, limit: 500 });
+  const records: R2InquiryRecord[] = [];
+  for (const obj of listed.objects) {
+    if (!obj.key.endsWith('.json')) continue;
+    const item = await readCatalogJson<R2InquiryRecord>(env, obj.key).catch(() => null);
+    if (item?.data && item.data.id) records.push(item.data);
+  }
+  const sorted = sortByNewestCreatedAt(records).slice(0, 500);
+  await writeCatalogJson(env, INQUIRIES_INDEX_KEY, sorted).catch(() => null);
+  return sorted;
+}
+
+export async function listR2Inquiries(env: Env): Promise<R2InquiryRecord[]> {
+  if (!env.DATA) return [];
+  const idx = await readCatalogJson<R2InquiryRecord[]>(env, INQUIRIES_INDEX_KEY);
+  if (idx && Array.isArray(idx.data)) {
+    return sortByNewestCreatedAt(idx.data);
+  }
+  return rebuildInquiriesIndexFromItems(env);
+}
+
+export async function getR2Inquiry(
+  env: Env,
+  inquiryId: string
+): Promise<R2InquiryRecord | null> {
+  if (!env.DATA) return null;
+  const res = await readCatalogJson<R2InquiryRecord>(
+    env,
+    `${INQUIRIES_ITEMS_PREFIX}${inquiryId}.json`
+  );
+  return res?.data ?? null;
+}
+
+export async function createR2Inquiry(
+  env: Env,
+  inquiry: R2InquiryRecord
+): Promise<void> {
+  if (!env.DATA) {
+    throw new Error('R2 складиштето (DATA) не е поврзано.');
+  }
+  await writeCatalogJson(env, `${INQUIRIES_ITEMS_PREFIX}${inquiry.id}.json`, inquiry);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const idx = await readCatalogJson<R2InquiryRecord[]>(env, INQUIRIES_INDEX_KEY);
+    const current = Array.isArray(idx?.data) ? [...idx.data] : [];
+    const next = sortByNewestCreatedAt([
+      inquiry,
+      ...current.filter((q) => String(q.id) !== String(inquiry.id)),
+    ]).slice(0, 500);
+    const ok = await writeCatalogJson(env, INQUIRIES_INDEX_KEY, next, {
+      etagMatches: idx?.etag,
+    });
+    if (ok) return;
+  }
+  throw new Error('Конфликт при зачувување на барањето за понуда.');
+}
+
+export async function updateR2InquiryStatus(
+  env: Env,
+  inquiryId: string,
+  status: string
+): Promise<R2InquiryRecord | null> {
+  if (!env.DATA) return null;
+  const itemKey = `${INQUIRIES_ITEMS_PREFIX}${inquiryId}.json`;
+  const existing = await readCatalogJson<R2InquiryRecord>(env, itemKey);
+  if (!existing?.data) return null;
+
+  const updated: R2InquiryRecord = { ...existing.data, status };
+  await writeCatalogJson(env, itemKey, updated);
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const idx = await readCatalogJson<R2InquiryRecord[]>(env, INQUIRIES_INDEX_KEY);
+    const list = Array.isArray(idx?.data) ? [...idx.data] : [];
+    let found = false;
+    const next = list.map((q) => {
+      if (String(q.id) === String(inquiryId)) {
+        found = true;
+        return { ...q, status };
+      }
+      return q;
+    });
+    if (!found) next.unshift(updated);
+    const ok = await writeCatalogJson(
+      env,
+      INQUIRIES_INDEX_KEY,
+      sortByNewestCreatedAt(next).slice(0, 500),
+      { etagMatches: idx?.etag }
+    );
+    if (ok) break;
+  }
+
+  return updated;
+}
+
+export async function deleteR2Inquiry(
+  env: Env,
+  inquiryId: string
+): Promise<R2InquiryRecord | null> {
+  if (!env.DATA) return null;
+  const itemKey = `${INQUIRIES_ITEMS_PREFIX}${inquiryId}.json`;
+  const existing = await readCatalogJson<R2InquiryRecord>(env, itemKey);
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const idx = await readCatalogJson<R2InquiryRecord[]>(env, INQUIRIES_INDEX_KEY);
+    const list = Array.isArray(idx?.data) ? idx.data : [];
+    const next = list.filter((q) => String(q.id) !== String(inquiryId));
+    if (next.length !== list.length) {
+      const ok = await writeCatalogJson(env, INQUIRIES_INDEX_KEY, next, {
+        etagMatches: idx?.etag,
+      });
+      if (ok) break;
+    } else {
+      break;
+    }
+  }
+
+  if (existing?.data) {
+    await env.DATA.delete(itemKey);
+    if (existing.data.photo_key) {
+      await env.DATA.delete(existing.data.photo_key).catch(() => null);
+    }
+    return existing.data;
+  }
+  return null;
+}
+
+export async function listBlockedContacts(
+  env: Env
+): Promise<BlockedContactRecord[]> {
+  if (!env.DATA) return [];
+  const res = await readCatalogJson<BlockedContactRecord[]>(
+    env,
+    BLOCKED_CONTACTS_KEY
+  ).catch(() => null);
   return Array.isArray(res?.data) ? res.data : [];
 }
 
-export async function writeFallbackOrders(
+export async function isContactBlockedInR2(
   env: Env,
-  orders: FallbackOrderRecord[]
-): Promise<void> {
-  if (!hasCatalogStore(env)) return;
-  await writeCatalogJson(env, 'orders_fallback.json', orders.slice(0, 200)).catch(
-    () => null
-  );
+  check: { phoneDigits: string; rawPhone: string; email: string; ip: string }
+): Promise<boolean> {
+  const list = await listBlockedContacts(env);
+  if (list.length === 0) return false;
+  const lowerEmail = check.email.trim().toLowerCase();
+  const cleanRawPhone = check.rawPhone.trim();
+  for (const entry of list) {
+    const entryPhoneDigits = String(entry.phone || '').replace(/[^\d]/g, '');
+    if (
+      entryPhoneDigits &&
+      check.phoneDigits &&
+      entryPhoneDigits === check.phoneDigits
+    ) {
+      return true;
+    }
+    if (entry.phone && cleanRawPhone && entry.phone.trim() === cleanRawPhone) {
+      return true;
+    }
+    if (entry.email && lowerEmail && entry.email.trim().toLowerCase() === lowerEmail) {
+      return true;
+    }
+    if (entry.ip && check.ip && check.ip !== 'local' && entry.ip.trim() === check.ip) {
+      return true;
+    }
+  }
+  return false;
 }
 
-export async function readFallbackQuotes(env: Env): Promise<FallbackQuoteRecord[]> {
-  if (!hasCatalogStore(env)) return [];
-  const res = await readCatalogJson<FallbackQuoteRecord[]>(env, 'quotes_fallback.json').catch(
-    () => null
-  );
-  return Array.isArray(res?.data) ? res.data : [];
+export async function addBlockedContactInR2(
+  env: Env,
+  input: { phone?: string; email?: string; ip?: string; reason?: string }
+): Promise<BlockedContactRecord> {
+  if (!env.DATA) {
+    throw new Error('R2 складиштето (DATA) не е поврзано.');
+  }
+  const entry: BlockedContactRecord = {
+    id: `BLK-${Date.now()}-${randomBase32(4)}`,
+    phone: (input.phone || '').trim().slice(0, 40),
+    email: (input.email || '').trim().toLowerCase().slice(0, 160),
+    ip: (input.ip || '').trim().slice(0, 64),
+    reason: (input.reason || '').trim().slice(0, 240),
+    created_at: new Date().toISOString(),
+  };
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await readCatalogJson<BlockedContactRecord[]>(
+      env,
+      BLOCKED_CONTACTS_KEY
+    );
+    const list = Array.isArray(res?.data) ? [...res.data] : [];
+    list.unshift(entry);
+    const ok = await writeCatalogJson(
+      env,
+      BLOCKED_CONTACTS_KEY,
+      list.slice(0, 1000),
+      { etagMatches: res?.etag }
+    );
+    if (ok) return entry;
+  }
+  throw new Error('Конфликт при зачувување на блок-листата.');
 }
 
-export async function writeFallbackQuotes(
+export async function removeBlockedContactInR2(
   env: Env,
-  quotes: FallbackQuoteRecord[]
-): Promise<void> {
-  if (!hasCatalogStore(env)) return;
-  await writeCatalogJson(env, 'quotes_fallback.json', quotes.slice(0, 200)).catch(
-    () => null
-  );
+  id: string
+): Promise<boolean> {
+  if (!env.DATA) return false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await readCatalogJson<BlockedContactRecord[]>(
+      env,
+      BLOCKED_CONTACTS_KEY
+    );
+    const list = Array.isArray(res?.data) ? res.data : [];
+    const next = list.filter((x) => x.id !== id);
+    if (next.length === list.length) return false;
+    const ok = await writeCatalogJson(env, BLOCKED_CONTACTS_KEY, next, {
+      etagMatches: res?.etag,
+    });
+    if (ok) return true;
+  }
+  return false;
 }

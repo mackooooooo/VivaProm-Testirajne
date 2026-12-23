@@ -28,7 +28,7 @@ import {
 import { ProductImage } from './ProductImage';
 
 interface SubmittedReceipt {
-  orderId: number;
+  orderId: string | number;
   totalMkd: number;
   customerName: string;
   customerEmail: string;

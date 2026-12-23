@@ -116,11 +116,11 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     }
 
     await recordAdminAuditLog(
-      context.env.DB,
+      context.env.DATA,
       'image_status_update',
       `${parentSku}->${imageStatus}`,
       getClientIp(context.request)
-    ).catch(() => null);
+    );
 
     return jsonResponse(
       {

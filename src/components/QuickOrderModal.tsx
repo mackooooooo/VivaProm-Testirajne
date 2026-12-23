@@ -44,7 +44,7 @@ export function QuickOrderModal({
   >({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [orderId, setOrderId] = useState<number | null>(null);
+  const [orderId, setOrderId] = useState<string | number | null>(null);
   const [confirmedTotal, setConfirmedTotal] = useState<number>(0);
   const [confirmedEmailSent, setConfirmedEmailSent] = useState<boolean>(false);
 

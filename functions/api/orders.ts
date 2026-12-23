@@ -1,56 +1,43 @@
 import {
-  checkAndIncrementRateLimit,
-  getClientIp,
-  readBoundedJson,
-  stripControlChars,
-} from './_security';
-import {
+  createR2Order,
+  generateSortableOrderId,
   hasCatalogStore,
+  isContactBlockedInR2,
   isValidShardId,
   readCatalogJson,
-  readFallbackOrders,
-  writeFallbackOrders,
+  type R2OrderRecord,
   type ShardSkuRecord,
   type SifraShardIndex,
 } from './_r2Catalog';
-import { isD1QuotaError } from './_shared/catalogFallback';
+import {
+  checkEdgeRateLimit,
+  getClientIp,
+  readBoundedJson,
+  stripControlChars,
+  verifyTurnstileToken,
+} from './_security';
 import { dispatchOrderNotifications } from './_shared/notifications';
 import {
-  ALLOWED_DELIVERY_METHODS,
-  ALLOWED_PAYMENT_METHODS,
   errorResponse,
   jsonResponse,
   type Env,
   type OrderItemPayload,
 } from './_shared/types';
 
-interface CreateOrderBody {
-  customer_name?: unknown;
-  customer_email?: unknown;
-  phone?: unknown;
-  address?: unknown;
-  note?: unknown;
-  delivery_method?: unknown;
-  payment_method?: unknown;
-  company_name?: unknown;
-  company_tax_id?: unknown;
-  website_url?: unknown; // hidden anti-spam honeypot
-  items?: unknown;
-}
+const MAX_ORDER_BODY_BYTES = 50 * 1024; // 50 KB
+const MAX_LINE_ITEMS = 100;
+const MAX_ITEM_QTY = 9999;
+const RATE_LIMIT_MAX_ORDERS = 5;
+const RATE_LIMIT_WINDOW_SECONDS = 10 * 60; // 10 minutes
+const ALLOWED_DELIVERY_METHODS = new Set(['delivery', 'pickup']);
+const ALLOWED_PAYMENT_METHODS = new Set(['cash-on-delivery', 'invoice']);
 
 interface ProductLookupRow {
   sifra: string;
   naziv_mk: string;
   varijanta_vrednost: string;
-  prodcenad: number | null;
+  prodcenad: number;
 }
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MAX_ORDER_BODY_BYTES = 50 * 1024; // 50 KB
-const MAX_CART_LINE_ITEMS = 100;
-const MAX_ITEM_QTY = 9999;
-const RATE_LIMIT_MAX_ORDERS = 5;
-const RATE_LIMIT_WINDOW_MINUTES = 10;
 
 export const onRequestGet: PagesFunction<Env> = async () => {
   return errorResponse('Забранет пристап.', 405);
@@ -58,8 +45,8 @@ export const onRequestGet: PagesFunction<Env> = async () => {
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
-    // 1. Enforce strict body size bound (50 KB)
-    const parsed = await readBoundedJson<CreateOrderBody>(
+    // 1. Reject oversized payloads (> 50 KB)
+    const parsed = await readBoundedJson<Record<string, unknown>>(
       context.request,
       MAX_ORDER_BODY_BYTES
     );
@@ -68,14 +55,16 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
     const body = parsed.data;
 
-    // 2. Hidden honeypot check — silently reject automated bots without writing to D1
-    if (typeof body.website_url === 'string' && body.website_url.trim().length > 0) {
+    // 2. Hidden anti-spam honeypot field (`website_url`) — silently reject bots
+    const honeypot =
+      typeof body.website_url === 'string' ? body.website_url.trim() : '';
+    if (honeypot.length > 0) {
       return jsonResponse(
         {
           ok: true,
-          orderId: 0,
+          orderId: 'VP-OK',
           total_mkd: 0,
-          items: [],
+          status: 'Ново',
           emailSent: false,
           telegramSent: false,
         },
@@ -84,7 +73,29 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       );
     }
 
-    // 3. Validate customer & order metadata strictly
+    // 3. Optional Cloudflare Turnstile verification (active when TURNSTILE_SECRET_KEY is configured)
+    const ip = getClientIp(context.request);
+    if (context.env.TURNSTILE_SECRET_KEY?.trim()) {
+      const tsToken =
+        typeof body.turnstile_token === 'string'
+          ? body.turnstile_token
+          : typeof body['cf-turnstile-response'] === 'string'
+            ? body['cf-turnstile-response']
+            : '';
+      const tsOk = await verifyTurnstileToken(
+        tsToken,
+        ip,
+        context.env.TURNSTILE_SECRET_KEY
+      );
+      if (!tsOk) {
+        return errorResponse(
+          'Безбедносната проверка не успеа. Освежете ја страницата и обидете се повторно.',
+          400
+        );
+      }
+    }
+
+    // 4. Sanitize and validate customer inputs
     const customer_name =
       typeof body.customer_name === 'string'
         ? stripControlChars(body.customer_name).trim()
@@ -103,56 +114,57 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       typeof body.note === 'string' ? stripControlChars(body.note).trim() : '';
     const company_name =
       typeof body.company_name === 'string'
-        ? stripControlChars(body.company_name).trim()
+        ? stripControlChars(body.company_name).trim().slice(0, 140)
         : '';
     const company_tax_id =
       typeof body.company_tax_id === 'string'
-        ? stripControlChars(body.company_tax_id).trim()
+        ? stripControlChars(body.company_tax_id).trim().slice(0, 40)
         : '';
 
+    const delivery_method =
+      typeof body.delivery_method === 'string'
+        ? body.delivery_method.trim()
+        : 'delivery';
+    const payment_method =
+      typeof body.payment_method === 'string'
+        ? body.payment_method.trim()
+        : 'cash-on-delivery';
+
+    if (!ALLOWED_DELIVERY_METHODS.has(delivery_method)) {
+      return errorResponse('Невалиден начин на испорака.', 400);
+    }
+    if (!ALLOWED_PAYMENT_METHODS.has(payment_method)) {
+      return errorResponse('Невалиден начин на плаќање.', 400);
+    }
+
     if (customer_name.length < 2 || customer_name.length > 120) {
-      return errorResponse('Внесете ваше име и презиме (2–120 карактери).', 400);
+      return errorResponse('Внесете ваше име и презиме.', 400);
+    }
+    if (
+      customer_email.length < 5 ||
+      customer_email.length > 160 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer_email)
+    ) {
+      return errorResponse('Внесете валидна е-пошта за потврда.', 400);
     }
     const phoneDigits = phone.replace(/[^\d]/g, '');
     if (phoneDigits.length < 7 || phone.length > 40) {
       return errorResponse('Внесете валиден телефонски број.', 400);
     }
-    if (!EMAIL_REGEX.test(customer_email) || customer_email.length > 160) {
-      return errorResponse('Внесете валидна е-пошта за потврда на нарачката.', 400);
-    }
-    if (address.length < 2 || address.length > 300) {
-      return errorResponse('Внесете адреса или начин на преземање.', 400);
+    if (address.length < 3 || address.length > 300) {
+      return errorResponse('Внесете адреса или место за испорака.', 400);
     }
     if (note.length > 1000) {
       return errorResponse('Забелешката е предолга (максимум 1000 карактери).', 400);
     }
-    if (company_name.length > 160 || company_tax_id.length > 40) {
-      return errorResponse('Податоците за фирма се предолги.', 400);
-    }
 
-    // Validate delivery_method & payment_method against strict allowlists when supplied
-    if (body.delivery_method !== undefined && body.delivery_method !== '') {
-      const dm =
-        typeof body.delivery_method === 'string' ? body.delivery_method.trim() : '';
-      if (!(ALLOWED_DELIVERY_METHODS as readonly string[]).includes(dm)) {
-        return errorResponse('Невалиден начин на испорака.', 400);
-      }
-    }
-    if (body.payment_method !== undefined && body.payment_method !== '') {
-      const pm =
-        typeof body.payment_method === 'string' ? body.payment_method.trim() : '';
-      if (!(ALLOWED_PAYMENT_METHODS as readonly string[]).includes(pm)) {
-        return errorResponse('Невалиден начин на плаќање.', 400);
-      }
-    }
-
-    // 4. Validate cart size & strict integer quantities (never trust client price/name/status)
+    // 5. Validate cart line items strictly (integers 1..9999, 1..100 items)
     if (!Array.isArray(body.items) || body.items.length === 0) {
       return errorResponse('Кошничката е празна.', 400);
     }
-    if (body.items.length > MAX_CART_LINE_ITEMS) {
+    if (body.items.length > MAX_LINE_ITEMS) {
       return errorResponse(
-        `Максималниот број на ставки во една нарачка е ${MAX_CART_LINE_ITEMS}.`,
+        `Максимален број на артикли по нарачка е ${MAX_LINE_ITEMS}.`,
         400
       );
     }
@@ -184,70 +196,56 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       requestedItems.push({ sifra, qty });
     }
 
-    // 5. D1-backed rate limiting (max 5 orders per 10 minutes per IP / phone / email)
-    const ip = getClientIp(context.request);
+    // 6. Edge Cache rate limiting (`caches.default`) — ZERO KV puts, ZERO D1 writes!
     const rateKeys = [
-      `order:ip:${ip}`,
-      `order:phone:${phoneDigits}`,
-      `order:email:${customer_email.toLowerCase()}`,
+      `ip:${ip}`,
+      `phone:${phoneDigits}`,
+      `email:${customer_email.toLowerCase()}`,
     ];
     for (const key of rateKeys) {
-      try {
-        const rl = await checkAndIncrementRateLimit(
-          context.env.DB,
-          key,
-          RATE_LIMIT_MAX_ORDERS,
-          RATE_LIMIT_WINDOW_MINUTES
-        );
-        if (!rl.allowed) {
-          return jsonResponse(
-            {
-              ok: false,
-              error:
-                'Премногу нарачки за кратко време. Обидете се повторно за 10 минути или јавете се на +389 77 791 000.',
-            },
-            429,
-            {
-              'Cache-Control': 'no-store',
-              'Retry-After': String(rl.retryAfterSeconds),
-            }
-          );
-        }
-      } catch (rlErr) {
-        if (!isD1QuotaError(rlErr)) throw rlErr;
-        console.warn('Rate-limit D1 quota degraded bypass:', rlErr);
-        break;
-      }
-    }
-
-    // 5b. Check D1 fake-order blocklist (`blocked_contacts` by phone digits, email, or IP)
-    try {
-      const blocked = await context.env.DB.prepare(
-        `SELECT id FROM blocked_contacts
-         WHERE (phone != '' AND (phone = ? OR phone = ?))
-            OR (email != '' AND LOWER(email) = ?)
-            OR (ip != '' AND ip = ?)
-         LIMIT 1`
-      )
-        .bind(phoneDigits, phone.trim(), customer_email.toLowerCase(), ip)
-        .first<{ id: number }>();
-      if (blocked) {
-        return errorResponse(
-          'Нарачката не може да се процесира. Контактирајте нè телефонски на +389 77 791 000.',
-          403
+      const rl = await checkEdgeRateLimit(
+        'order',
+        key,
+        RATE_LIMIT_MAX_ORDERS,
+        RATE_LIMIT_WINDOW_SECONDS
+      );
+      if (!rl.allowed) {
+        return jsonResponse(
+          {
+            ok: false,
+            error:
+              'Премногу нарачки за кратко време. Обидете се повторно за 10 минути или јавете се на +389 77 791 000.',
+          },
+          429,
+          {
+            'Cache-Control': 'no-store',
+            'Retry-After': String(rl.retryAfterSeconds),
+          }
         );
       }
-    } catch {
-      // Non-fatal if blocked_contacts table is absent or D1 quota reached
     }
-
-    // 6. Look up EVERY ordered `sifra` authoritatively in R2/KV shards (0 D1 product reads!)
-    const uniqueSifras = Array.from(new Set(requestedItems.map((i) => i.sifra)));
-    const dbBySifra = new Map<string, ProductLookupRow>();
 
     if (!hasCatalogStore(context.env)) {
-      return errorResponse('Складиштето за каталог не е поврзано.', 503);
+      return errorResponse('R2 складиштето (DATA) не е поврзано.', 503);
     }
+
+    // 7. Check R2 fake-order blocklist (`security/blocked_contacts.json`)
+    const isBlocked = await isContactBlockedInR2(context.env, {
+      phoneDigits,
+      rawPhone: phone,
+      email: customer_email,
+      ip,
+    });
+    if (isBlocked) {
+      return errorResponse(
+        'Нарачката не може да се процесира. Контактирајте нè телефонски на +389 77 791 000.',
+        403
+      );
+    }
+
+    // 8. Look up EVERY ordered `sifra` authoritatively in R2 shards (0 D1, 0 KV!)
+    const uniqueSifras = Array.from(new Set(requestedItems.map((i) => i.sifra)));
+    const dbBySifra = new Map<string, ProductLookupRow>();
 
     const idxRes = await readCatalogJson<SifraShardIndex>(
       context.env,
@@ -310,7 +308,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       });
     }
 
-    // 7. Recalculate grand total strictly from D1's authoritative prices; hardcode status = 'Ново'
+    // 9. Recalculate grand total strictly server-side; hardcode status = 'Ново'
     const total_mkd =
       Math.round(
         authoritativeItems.reduce((sum, item) => sum + item.qty * item.prodcenad, 0) *
@@ -326,47 +324,30 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       .filter(Boolean)
       .join(' | ');
 
+    const createdAt = new Date();
+    const orderId = generateSortableOrderId(createdAt);
     const items_json = JSON.stringify(authoritativeItems);
 
-    let orderId = 0;
-    const createdAt = new Date();
-    const createdAtIso = createdAt.toISOString().replace('T', ' ').slice(0, 19);
-    try {
-      const insertResult = await context.env.DB.prepare(
-        `INSERT INTO orders (customer_name, customer_email, phone, address, note, items_json, total_mkd, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'Ново')`
-      )
-        .bind(
-          customer_name,
-          customer_email,
-          phone,
-          address,
-          fullNote,
-          items_json,
-          total_mkd
-        )
-        .run();
-      orderId = Number(insertResult.meta?.last_row_id ?? 0);
-    } catch (insertErr) {
-      if (!isD1QuotaError(insertErr)) throw insertErr;
-      console.warn('Order D1 insert quota fallback — persisting to KV fallback:', insertErr);
-      orderId = Math.floor(Date.now() / 1000) % 1000000;
-      const fbOrders = await readFallbackOrders(context.env);
-      fbOrders.unshift({
-        id: orderId,
-        customer_name,
-        customer_email,
-        phone,
-        address,
-        note: fullNote,
-        items_json,
-        total_mkd,
-        status: 'Ново',
-        created_at: createdAtIso,
-      });
-      await writeFallbackOrders(context.env, fbOrders);
-    }
+    const orderRecord: R2OrderRecord = {
+      id: orderId,
+      customer_name,
+      customer_email,
+      phone,
+      address,
+      note: fullNote,
+      delivery_method,
+      payment_method,
+      items_json,
+      items: authoritativeItems,
+      total_mkd,
+      status: 'Ново',
+      created_at: createdAt.toISOString().replace('T', ' ').slice(0, 19),
+    };
 
+    // 10. Persist to R2 `orders/items/{orderId}.json` + `orders/index.json` (ETag locked!)
+    await createR2Order(context.env, orderRecord);
+
+    // 11. Dispatch customer email (Resend/Gmail) + Telegram owner alert via Promise.allSettled
     const { emailSent, telegramSent } = await dispatchOrderNotifications(context.env, {
       orderId,
       customer_name,

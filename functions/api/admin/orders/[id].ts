@@ -1,26 +1,70 @@
-import { readFallbackOrders, writeFallbackOrders } from '../../_r2Catalog';
+import {
+  deleteR2Order,
+  getR2Order,
+  hasCatalogStore,
+  updateR2OrderStatus,
+} from '../../_r2Catalog';
 import {
   getClientIp,
+  isSafeRecordId,
   readBoundedJson,
   recordAdminAuditLog,
 } from '../../_security';
-import { isD1QuotaError } from '../../_shared/catalogFallback';
 import {
   ALLOWED_ORDER_STATUSES,
   errorResponse,
   jsonResponse,
   type Env,
-  type OrderRow,
 } from '../../_shared/types';
 import { requireAdminAuth } from '../_auth';
 
+/**
+ * GET /api/admin/orders/:id
+ * Reads individual order record from R2 `orders/items/{id}.json`.
+ */
+export const onRequestGet: PagesFunction<Env> = async (context) => {
+  const authError = await requireAdminAuth(context.request, context.env);
+  if (authError) return authError;
+
+  try {
+    if (!hasCatalogStore(context.env)) {
+      return errorResponse('R2 складиштето (DATA) не е поврзано.', 503);
+    }
+
+    const orderId = decodeURIComponent(String(context.params.id || '')).trim();
+    if (!isSafeRecordId(orderId)) {
+      return errorResponse('Невалиден ID на нарачка.', 400);
+    }
+
+    const order = await getR2Order(context.env, orderId);
+    if (!order) {
+      return errorResponse('Нарачката не е пронајдена.', 404);
+    }
+
+    return jsonResponse({ ok: true, order }, 200, {
+      'Cache-Control': 'no-store',
+    });
+  } catch (err) {
+    console.error('GET /api/admin/orders/:id error:', err);
+    return errorResponse('Грешка при вчитување на нарачката.', 500);
+  }
+};
+
+/**
+ * PATCH /api/admin/orders/:id
+ * Updates order status in R2 `orders/items/{id}.json` + `orders/index.json`.
+ */
 export const onRequestPatch: PagesFunction<Env> = async (context) => {
   const authError = await requireAdminAuth(context.request, context.env);
   if (authError) return authError;
 
   try {
-    const id = Number.parseInt(String(context.params.id || ''), 10);
-    if (!Number.isFinite(id) || id <= 0) {
+    if (!hasCatalogStore(context.env)) {
+      return errorResponse('R2 складиштето (DATA) не е поврзано.', 503);
+    }
+
+    const orderId = decodeURIComponent(String(context.params.id || '')).trim();
+    if (!isSafeRecordId(orderId)) {
       return errorResponse('Невалиден ID на нарачка.', 400);
     }
 
@@ -41,47 +85,17 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
       );
     }
 
-    let updatedOrder: OrderRow | null = null;
-    try {
-      const updated = await context.env.DB.prepare(
-        'UPDATE orders SET status = ? WHERE id = ?'
-      )
-        .bind(status, id)
-        .run();
-
-      if ((updated.meta?.changes ?? 0) > 0) {
-        updatedOrder = await context.env.DB.prepare(
-          `SELECT id, customer_name, customer_email, phone, address, note, items_json, total_mkd, status, created_at
-           FROM orders WHERE id = ?`
-        )
-          .bind(id)
-          .first<OrderRow>();
-      }
-    } catch (dbErr) {
-      if (!isD1QuotaError(dbErr)) throw dbErr;
-    }
-
-    // Keep KV fallback in sync (or update it when D1 is throttled)
-    const fallbackOrders = await readFallbackOrders(context.env);
-    const fbIdx = fallbackOrders.findIndex((o) => o.id === id);
-    if (fbIdx !== -1) {
-      fallbackOrders[fbIdx] = { ...fallbackOrders[fbIdx], status };
-      await writeFallbackOrders(context.env, fallbackOrders);
-      if (!updatedOrder) {
-        updatedOrder = fallbackOrders[fbIdx];
-      }
-    }
-
+    const updatedOrder = await updateR2OrderStatus(context.env, orderId, status);
     if (!updatedOrder) {
       return errorResponse('Нарачката не е пронајдена.', 404);
     }
 
     await recordAdminAuditLog(
-      context.env.DB,
+      context.env.DATA,
       'order_status_update',
-      `order:${id}->${status}`,
+      `order:${orderId}->${status}`,
       getClientIp(context.request)
-    ).catch(() => null);
+    );
 
     return jsonResponse({ ok: true, order: updatedOrder }, 200, {
       'Cache-Control': 'no-store',
@@ -92,45 +106,37 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
   }
 };
 
+/**
+ * DELETE /api/admin/orders/:id
+ * Deletes `orders/items/{id}.json` and removes it from `orders/index.json`.
+ */
 export const onRequestDelete: PagesFunction<Env> = async (context) => {
   const authError = await requireAdminAuth(context.request, context.env);
   if (authError) return authError;
 
   try {
-    const id = Number.parseInt(String(context.params.id || ''), 10);
-    if (!Number.isFinite(id) || id <= 0) {
+    if (!hasCatalogStore(context.env)) {
+      return errorResponse('R2 складиштето (DATA) не е поврзано.', 503);
+    }
+
+    const orderId = decodeURIComponent(String(context.params.id || '')).trim();
+    if (!isSafeRecordId(orderId)) {
       return errorResponse('Невалиден ID на нарачка.', 400);
     }
 
-    let deletedAny = false;
-    try {
-      const res = await context.env.DB.prepare('DELETE FROM orders WHERE id = ?')
-        .bind(id)
-        .run();
-      if ((res.meta?.changes ?? 0) > 0) deletedAny = true;
-    } catch (dbErr) {
-      if (!isD1QuotaError(dbErr)) throw dbErr;
-    }
-
-    const fallbackOrders = await readFallbackOrders(context.env);
-    const nextFallback = fallbackOrders.filter((o) => o.id !== id);
-    if (nextFallback.length !== fallbackOrders.length) {
-      await writeFallbackOrders(context.env, nextFallback);
-      deletedAny = true;
-    }
-
-    if (!deletedAny) {
+    const deleted = await deleteR2Order(context.env, orderId);
+    if (!deleted) {
       return errorResponse('Нарачката не е пронајдена.', 404);
     }
 
     await recordAdminAuditLog(
-      context.env.DB,
+      context.env.DATA,
       'order_delete',
-      `order:${id}`,
+      `order:${orderId}`,
       getClientIp(context.request)
-    ).catch(() => null);
+    );
 
-    return jsonResponse({ ok: true, deletedId: id }, 200, {
+    return jsonResponse({ ok: true, deletedId: orderId }, 200, {
       'Cache-Control': 'no-store',
     });
   } catch (err) {

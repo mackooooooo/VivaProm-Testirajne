@@ -243,7 +243,7 @@ export interface OrderItem {
 export type OrderStatus = 'Ново' | 'Во обработка' | 'Испратено' | 'Завршено';
 
 export interface OrderRecord {
-  id: number;
+  id: string | number;
   customer_name: string;
   customer_email: string;
   phone: string;
@@ -258,7 +258,7 @@ export interface OrderRecord {
 
 export interface CreateOrderResponse {
   ok: true;
-  orderId: number;
+  orderId: string | number;
   total_mkd: number;
   items?: OrderItem[];
   emailSent: boolean;
@@ -268,7 +268,7 @@ export interface CreateOrderResponse {
 export type QuoteStatus = 'Ново' | 'Одговорено' | 'Завршено';
 
 export interface QuoteRecord {
-  id: number;
+  id: string | number;
   reference: string;
   customer_name: string;
   phone: string;
@@ -283,7 +283,7 @@ export interface QuoteRecord {
 
 export interface CreateQuoteResponse {
   ok: true;
-  quoteId: number;
+  quoteId: string | number;
   reference: string;
   hasPhoto: boolean;
   photoUrl: string;

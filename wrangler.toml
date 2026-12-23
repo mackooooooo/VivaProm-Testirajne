@@ -9,21 +9,18 @@ TELEGRAM_CHAT_ID = "5612783404"
 SITE_URL = "https://vivaprom.pages.dev"
 VITE_R2_PUBLIC_URL = "https://vivaprom-images.pages.dev"
 
+# Cloudflare D1 — used ONLY by POST /api/admin/login (`admin_login_attempts` brute-force lockout)
 [[d1_databases]]
 binding = "DB"
 database_name = "vivaprom-db"
 database_id = "ebf3cceb-1454-44c8-9ca6-20b367e05bbf"
 
-[[kv_namespaces]]
-binding = "DATA_KV"
-id = "58d06eb84b684812af185bc996a545f2"
+# Cloudflare R2 — private data store (20-shard catalog, orders, inquiries, blocklist, revoked tokens)
+[[r2_buckets]]
+binding = "DATA"
+bucket_name = "vivaprom-data"
 
-# Once Cloudflare R2 is enabled in Cloudflare Dashboard -> R2 Object Storage,
-# create `vivaprom-data` (private) and `vivaprom-images` (public), then uncomment:
-# [[r2_buckets]]
-# binding = "DATA"
-# bucket_name = "vivaprom-data"
-#
-# [[r2_buckets]]
-# binding = "IMAGES"
-# bucket_name = "vivaprom-images"
+# Cloudflare R2 — public product .webp images store
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "vivaprom-images"

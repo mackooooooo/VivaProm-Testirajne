@@ -104,16 +104,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
           if (shardChanged) {
             const publicGroups = buildPublicShardGroups(loaded.data);
             await Promise.all([
-              writeCatalogJson(context.env, shardKey, loaded.data, {
-                kvVersionKey: `${shardKey}.v${nextVer}`,
-              }),
+              writeCatalogJson(context.env, shardKey, loaded.data),
               writeCatalogJson(
                 context.env,
                 `public_shards/${shardId}.json`,
-                publicGroups,
-                {
-                  kvVersionKey: `public_shards/${shardId}.json.v${nextVer}`,
-                }
+                publicGroups
               ),
             ]);
             nextShardVersions[shardId] = nextVer;
@@ -131,11 +126,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     await writeCatalogJson(context.env, 'catalog_meta.json', nextMeta);
 
     await recordAdminAuditLog(
-      context.env.DB,
+      context.env.DATA,
       action === 'deactivate_all' ? 'bulk_deactivate_all' : 'bulk_activate_all',
       `affected:${affectedRows}`,
       getClientIp(context.request)
-    ).catch(() => null);
+    );
 
     return jsonResponse(
       {

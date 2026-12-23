@@ -3,9 +3,11 @@
  * - Strict HTML escaping for outbound emails & Telegram HTML messages
  * - Client IP extraction
  * - Bounded JSON body reading (DoS / oversized payload protection)
- * - D1-backed sliding-window rate limiting
+ * - Free Edge Cache (`caches.default`) rate limiting with isolate fallback (0 D1, 0 KV!)
+ * - Optional Cloudflare Turnstile verification
+ * - R2-backed admin audit logging (0 D1, 0 KV!)
  * - Binary magic-byte image verification (WebP, PNG, JPEG)
- * - Strict filename & slika_kod validation (anti path-traversal)
+ * - Strict filename, order ID, & slika_kod validation (anti path-traversal)
  */
 
 export const SECURITY_RESPONSE_HEADERS: Record<string, string> = {
@@ -64,22 +66,45 @@ export function getClientIp(request: Request): string {
   return 'local';
 }
 
+interface AuditEntry {
+  action: string;
+  target: string;
+  ip: string;
+  created_at: string;
+}
+
 /**
- * Records a security-relevant admin event in `admin_audit_log` (non-fatal).
+ * Records a security-relevant admin event in R2 `security/audit_log.json` (rolling last 200).
+ * Uses 0 D1 writes and 0 KV writes; non-fatal on concurrent conflicts.
  */
 export async function recordAdminAuditLog(
-  db: D1Database,
+  dataBucket: R2Bucket | undefined,
   action: string,
   target: string,
   ip: string
 ): Promise<void> {
-  await db
-    .prepare(
-      `INSERT INTO admin_audit_log (action, target, ip) VALUES (?, ?, ?)`
-    )
-    .bind(action.slice(0, 64), target.slice(0, 160), ip.slice(0, 64))
-    .run()
-    .catch(() => null);
+  if (!dataBucket) return;
+  try {
+    const key = 'security/audit_log.json';
+    const existingObj = await dataBucket.get(key);
+    let entries: AuditEntry[] = [];
+    if (existingObj) {
+      const parsed = (await existingObj.json().catch(() => null)) as AuditEntry[] | null;
+      if (Array.isArray(parsed)) entries = parsed;
+    }
+    entries.unshift({
+      action: action.slice(0, 64),
+      target: target.slice(0, 160),
+      ip: ip.slice(0, 64),
+      created_at: new Date().toISOString(),
+    });
+    if (entries.length > 200) entries.length = 200;
+    await dataBucket.put(key, JSON.stringify(entries), {
+      httpMetadata: { contentType: 'application/json; charset=utf-8' },
+    });
+  } catch {
+    // Non-fatal
+  }
 }
 
 /**
@@ -135,50 +160,138 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
+// In-isolate mirror so rate limiting is exact even in local dev where caches.default may be ephemeral
+const memoryRateLimits = new Map<string, { count: number; windowStart: number }>();
+
 /**
- * D1-backed rate limiter using the `rate_limits` table.
- * Allows at most `maxRequests` within a `windowMinutes`-minute window per key.
+ * Free Edge Cache (`caches.default`) rate limiter — ZERO D1 writes and ZERO KV puts!
+ * Key format: `https://ratelimit.internal/${namespace}/${encodeURIComponent(id)}`
  */
-export async function checkAndIncrementRateLimit(
-  db: D1Database,
+export async function checkEdgeRateLimit(
+  namespace: string,
   key: string,
   maxRequests: number,
-  windowMinutes: number
+  windowSeconds: number
 ): Promise<RateLimitResult> {
-  const safeKey = key.slice(0, 180);
+  const safeNs = namespace.replace(/[^a-z0-9_-]/gi, '').slice(0, 32) || 'api';
+  const safeKey = encodeURIComponent(key.slice(0, 140));
+  const cacheUrl = `https://ratelimit.internal/${safeNs}/${safeKey}`;
   const nowSec = Math.floor(Date.now() / 1000);
-  const windowSec = Math.max(60, Math.floor(windowMinutes * 60));
+  const ttlSec = Math.max(60, Math.floor(windowSeconds));
 
-  const row = await db
-    .prepare('SELECT count, window_start FROM rate_limits WHERE key = ?')
-    .bind(safeKey)
-    .first<{ count: number; window_start: number }>();
+  let state: { count: number; windowStart: number } | null = null;
 
-  if (!row || nowSec - Number(row.window_start) >= windowSec) {
-    await db
-      .prepare(
-        `INSERT INTO rate_limits (key, count, window_start)
-         VALUES (?, 1, ?)
-         ON CONFLICT(key) DO UPDATE SET count = 1, window_start = excluded.window_start`
-      )
-      .bind(safeKey, nowSec)
-      .run();
+  const mem = memoryRateLimits.get(cacheUrl);
+  if (mem && nowSec - mem.windowStart < ttlSec) {
+    state = mem;
+  }
+
+  let cache: Cache | undefined;
+  try {
+    cache = (caches as unknown as { default?: Cache }).default;
+    if (cache) {
+      const hit = await cache.match(new Request(cacheUrl, { method: 'GET' }));
+      if (hit) {
+        const cached = (await hit.json().catch(() => null)) as {
+          count?: number;
+          windowStart?: number;
+        } | null;
+        if (
+          cached &&
+          typeof cached.count === 'number' &&
+          typeof cached.windowStart === 'number' &&
+          nowSec - cached.windowStart < ttlSec
+        ) {
+          if (!state || cached.count > state.count) {
+            state = { count: cached.count, windowStart: cached.windowStart };
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal if Cache API unavailable locally
+  }
+
+  if (!state || nowSec - state.windowStart >= ttlSec) {
+    const fresh = { count: 1, windowStart: nowSec };
+    memoryRateLimits.set(cacheUrl, fresh);
+    if (memoryRateLimits.size > 1000) {
+      for (const [k, v] of memoryRateLimits.entries()) {
+        if (nowSec - v.windowStart >= ttlSec) memoryRateLimits.delete(k);
+      }
+    }
+    if (cache) {
+      await cache
+        .put(
+          new Request(cacheUrl, { method: 'GET' }),
+          new Response(JSON.stringify(fresh), {
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': `public, max-age=${ttlSec}`,
+            },
+          })
+        )
+        .catch(() => null);
+    }
     return { allowed: true, count: 1, retryAfterSeconds: 0 };
   }
 
-  const currentCount = Number(row.count) || 0;
-  if (currentCount >= maxRequests) {
-    const retryAfter = Math.max(1, windowSec - (nowSec - Number(row.window_start)));
-    return { allowed: false, count: currentCount, retryAfterSeconds: retryAfter };
+  if (state.count >= maxRequests) {
+    const retryAfter = Math.max(1, ttlSec - (nowSec - state.windowStart));
+    return { allowed: false, count: state.count, retryAfterSeconds: retryAfter };
   }
 
-  const nextCount = currentCount + 1;
-  await db
-    .prepare('UPDATE rate_limits SET count = ? WHERE key = ?')
-    .bind(nextCount, safeKey)
-    .run();
+  const next = { count: state.count + 1, windowStart: state.windowStart };
+  memoryRateLimits.set(cacheUrl, next);
+  const remainingSec = Math.max(1, ttlSec - (nowSec - state.windowStart));
+  if (cache) {
+    await cache
+      .put(
+        new Request(cacheUrl, { method: 'GET' }),
+        new Response(JSON.stringify(next), {
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': `public, max-age=${remainingSec}`,
+          },
+        })
+      )
+      .catch(() => null);
+  }
+  return { allowed: true, count: next.count, retryAfterSeconds: 0 };
+}
 
-  return { allowed: true, count: nextCount, retryAfterSeconds: 0 };
+/**
+ * Verifies a Cloudflare Turnstile token when `TURNSTILE_SECRET_KEY` is configured.
+ */
+export async function verifyTurnstileToken(
+  token: string,
+  ip: string,
+  secretKey?: string
+): Promise<boolean> {
+  const secret = secretKey?.trim();
+  if (!secret) return true; // Turnstile not enabled
+  const cleanToken = token.trim();
+  if (!cleanToken) return false;
+
+  try {
+    const form = new URLSearchParams();
+    form.set('secret', secret);
+    form.set('response', cleanToken);
+    if (ip && ip !== 'local') form.set('remoteip', ip);
+
+    const res = await fetch(
+      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+      {
+        method: 'POST',
+        body: form,
+      }
+    );
+    if (!res.ok) return false;
+    const data = (await res.json()) as { success?: boolean };
+    return Boolean(data?.success);
+  } catch {
+    return false;
+  }
 }
 
 export type VerifiedImageMime = 'image/webp' | 'image/png' | 'image/jpeg';
@@ -238,6 +351,17 @@ export function isValidSlikaKod(value: string): boolean {
     !value.includes('..') &&
     !value.startsWith('.') &&
     !value.endsWith('.')
+  );
+}
+
+/**
+ * Validates R2 entity IDs (orders like `VP-20261223-A7K9M2` or legacy `13`, inquiries `INQ-...`).
+ */
+export function isSafeRecordId(value: string): boolean {
+  return (
+    typeof value === 'string' &&
+    /^[A-Za-z0-9_-]{1,64}$/.test(value) &&
+    !value.includes('..')
   );
 }
 

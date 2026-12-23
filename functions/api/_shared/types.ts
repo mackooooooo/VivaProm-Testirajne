@@ -4,10 +4,10 @@ export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
   DATA?: R2Bucket;
-  DATA_KV?: KVNamespace;
   IMAGES?: R2Bucket;
   ADMIN_PASSWORD?: string;
   ADMIN_SECRET?: string;
+  TURNSTILE_SECRET_KEY?: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   OWNER_EMAIL?: string;
@@ -91,7 +91,7 @@ export interface OrderItemPayload {
 }
 
 export interface OrderRow {
-  id: number;
+  id: string | number;
   customer_name: string;
   customer_email: string;
   phone: string;
@@ -104,7 +104,7 @@ export interface OrderRow {
 }
 
 export interface QuoteRow {
-  id: number;
+  id: string | number;
   reference: string;
   customer_name: string;
   phone: string;

@@ -255,11 +255,11 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     }
 
     await recordAdminAuditLog(
-      context.env.DB,
+      context.env.DATA,
       activateAllVariants ? 'product_activate_all_variants' : 'product_update',
       `product:${result.product.id}:${result.product.sifra}`,
       getClientIp(context.request)
-    ).catch(() => null);
+    );
 
     return jsonResponse(
       {
@@ -332,11 +332,11 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
     await deleteUploadedProductImage(context.env, deleted.slika_kod, deleted.img_v);
 
     await recordAdminAuditLog(
-      context.env.DB,
+      context.env.DATA,
       'product_delete',
       `product:${deleted.id}:${deleted.slika_kod}`,
       getClientIp(context.request)
-    ).catch(() => null);
+    );
 
     return jsonResponse(
       {

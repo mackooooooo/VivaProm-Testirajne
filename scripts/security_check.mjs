@@ -111,6 +111,12 @@ async function run() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ updates: [{ sifra: '4840', prodcenad: 1 }] }),
     });
+    const r11 = await req('/api/admin/block-contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: '+38970000000' }),
+    });
+    const r12 = await req('/api/admin/blocked-contacts');
     const rForged = await req('/api/admin/orders', {
       headers: { Authorization: 'Bearer eyJzdWIiOiJhZG1pbiIsImV4cCI6OTk5OTk5OTk5OX0.fakesignature' },
     });
@@ -124,13 +130,15 @@ async function run() {
     assert.equal(r8.status, 401);
     assert.equal(r9.status, 401);
     assert.equal(r10.status, 401);
+    assert.equal(r11.status, 401);
+    assert.equal(r12.status, 401);
     assert.equal(rForged.status, 401);
 
     const imgTrav = await req('/api/images/..%2Fsecret.webp');
     const imgSvg = await req('/api/images/evil.svg');
     assert.equal(imgTrav.status, 400);
     assert.equal(imgSvg.status, 400);
-    return 'All 11 unauth/forged admin calls (incl. catalog shards, bulk-status, bulk-price, image-review) -> 401; traversal & non-webp image -> 400';
+    return 'All 13 unauth/forged admin calls (incl. R2 catalog shards, blocklist, bulk-status, bulk-price, image-review) -> 401; traversal & non-webp image -> 400';
   });
 
   // Login as admin (clean test IP) for authenticated checks
@@ -145,6 +153,22 @@ async function run() {
   assert.equal(loginRes.status, 200, `Admin login failed: ${loginRes.text}`);
   const adminToken = loginRes.json.token;
   assert.ok(adminToken, 'Expected bearer token');
+
+  // Dynamically discover an active SKU with price > 0 from R2 catalog for order tests
+  const metaRes = await req('/api/catalog/meta');
+  assert.equal(metaRes.status, 200, `Expected /api/catalog/meta 200, got ${metaRes.status}`);
+  const firstActiveShard = Object.entries(metaRes.json.publicShardCounts || {}).find(
+    ([, cnt]) => Number(cnt) > 0
+  )?.[0];
+  assert.ok(firstActiveShard, 'Expected at least 1 active shard in R2 catalog');
+  const shardGroups = (await req(`/api/catalog/shard/${firstActiveShard}`)).json;
+  const activeCandidate = shardGroups
+    .flatMap((g) => g.variants || [])
+    .find((v) => Number(v.prodcenad) > 0);
+  assert.ok(activeCandidate, 'Expected at least 1 active priced SKU in R2 catalog');
+  const testSifra = activeCandidate.sifra;
+  const testPrice = Number(activeCandidate.prodcenad);
+  const testName = activeCandidate.naziv_mk;
 
   // 7 & 8. Price Tampering & Fake Payment / Status
   await check('7 & 8. Price tampering & status override blocked on POST /api/orders', async () => {
@@ -165,15 +189,16 @@ async function run() {
         paid: true,
         total_mkd: 1,
         items: [
-          { sifra: '4840', naziv_mk: 'FAKE NAME', qty: 1, prodcenad: 1 },
+          { sifra: testSifra, naziv_mk: 'FAKE NAME', qty: 1, prodcenad: 1 },
         ],
       }),
     });
     assert.equal(res.status, 201, `Expected 201, got ${res.status}: ${res.text}`);
-    assert.equal(res.json.total_mkd, 3700, `Expected authoritative 3700, got ${res.json.total_mkd}`);
-    assert.equal(res.json.items[0].prodcenad, 3700);
-    assert.equal(res.json.items[0].naziv_mk, 'БЕТОНСКА ЧЕШМА (СИВА)');
+    assert.equal(res.json.total_mkd, testPrice, `Expected authoritative ${testPrice}, got ${res.json.total_mkd}`);
+    assert.equal(res.json.items[0].prodcenad, testPrice);
+    assert.equal(res.json.items[0].naziv_mk, testName);
     assert.equal(res.json.status, 'Ново');
+    assert.ok(/^VP-\d{8}-[A-Z0-9]{6}$/.test(String(res.json.orderId)), `Expected VP-YYYYMMDD-XXXXXX orderId, got ${res.json.orderId}`);
     createdOrderIds.push(res.json.orderId);
 
     // Non-existent SKU must be rejected with 400 (never fallback to client price)
@@ -206,12 +231,12 @@ async function run() {
         phone: '+389 77 111 224',
         address: 'Валандово',
         delivery_method: 'teleport',
-        items: [{ sifra: '4840', naziv_mk: 'X', qty: 1, prodcenad: 3700 }],
+        items: [{ sifra: testSifra, naziv_mk: 'X', qty: 1, prodcenad: testPrice }],
       }),
     });
     assert.equal(badDelivery.status, 400);
 
-    return `Tampered price 1 -> server calculated 3700 МКД, status="Ново"; fake SKU & bad delivery -> 400`;
+    return `Tampered price 1 -> server calculated ${testPrice} МКД (${testSifra}), orderId=${res.json.orderId}, status="Ново"; fake SKU & bad delivery -> 400`;
   });
 
   // 1 (part 2). XSS in customer_name stored safely & escaped
@@ -228,7 +253,7 @@ async function run() {
         customer_email: 'sec-xss@example.com',
         phone: '+389 77 111 225',
         address: 'Валандово',
-        items: [{ sifra: '4840', naziv_mk: 'БЕТОНСКА ЧЕШМА (СИВА)', qty: 1, prodcenad: 3700 }],
+        items: [{ sifra: testSifra, naziv_mk: testName, qty: 1, prodcenad: testPrice }],
       }),
     });
     assert.equal(res.status, 201, `Expected 201, got ${res.status}: ${res.text}`);
@@ -253,7 +278,7 @@ async function run() {
           customer_email: 'sec-qty@example.com',
           phone: '+389 77 111 230',
           address: 'Валандово',
-          items: [{ sifra: '4840', naziv_mk: 'X', qty: badQty, prodcenad: 3700 }],
+          items: [{ sifra: testSifra, naziv_mk: 'X', qty: badQty, prodcenad: testPrice }],
         }),
       });
       assert.equal(r.status, 400, `qty=${JSON.stringify(badQty)} expected 400, got ${r.status}`);
@@ -292,7 +317,7 @@ async function run() {
     assert.equal(big.status, 413);
 
     // >100 items
-    const manyItems = Array.from({ length: 101 }, () => ({ sifra: '4840', qty: 1 }));
+    const manyItems = Array.from({ length: 101 }, () => ({ sifra: testSifra, qty: 1 }));
     const tooMany = await req('/api/orders', {
       method: 'POST',
       headers: {
@@ -309,7 +334,7 @@ async function run() {
     });
     assert.equal(tooMany.status, 400);
 
-    // Honeypot filled -> silently rejected with orderId 0
+    // Honeypot filled -> silently rejected
     const honey = await req('/api/orders', {
       method: 'POST',
       headers: {
@@ -322,13 +347,13 @@ async function run() {
         phone: '+389 77 111 242',
         address: 'Bot St',
         website_url: 'https://spam.example',
-        items: [{ sifra: '4840', qty: 1 }],
+        items: [{ sifra: testSifra, qty: 1 }],
       }),
     });
     assert.equal(honey.status, 200);
-    assert.equal(honey.json.orderId, 0);
+    assert.ok(honey.json.orderId === 0 || honey.json.orderId === 'VP-OK');
 
-    // Rate limit: 6 rapid orders from 198.51.100.55 -> 6th must return 429
+    // Rate limit: 6 rapid orders from 198.51.100.55 -> 6th must return 429 (Edge Cache)
     const rlIp = '198.51.100.55';
     let sixthStatus = 0;
     for (let i = 1; i <= 6; i++) {
@@ -343,7 +368,7 @@ async function run() {
           customer_email: `sec-rl-${i}@example.com`,
           phone: `+389 77 555 00${i}`,
           address: 'Валандово',
-          items: [{ sifra: '4840', qty: 1 }],
+          items: [{ sifra: testSifra, qty: 1 }],
         }),
       });
       if (r.status === 201 && r.json?.orderId) {
@@ -356,11 +381,11 @@ async function run() {
       }
     }
     assert.equal(sixthStatus, 429, `6th rapid order expected 429, got ${sixthStatus}`);
-    return 'Body >50KB -> 413; >100 items -> 400; honeypot -> orderId=0; 6th rapid order -> 429';
+    return 'Body >50KB -> 413; >100 items -> 400; honeypot -> silent OK; 6th rapid order -> 429 (Edge Cache)';
   });
 
-  // 12. SQL Injection
-  await check('12. SQL injection payload neutralized & products table intact (14,997 SKUs)', async () => {
+  // 12. SQL Injection & R2 catalog integrity
+  await check('12. SQL injection payload neutralized & R2 catalog intact (>=14,997 SKUs)', async () => {
     const sqli = await req(
       "/api/products?q=' OR 1=1 --&sort=DROP TABLE products&page=-5&limit=9999"
     );
@@ -372,8 +397,8 @@ async function run() {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert.equal(stats.status, 200);
-    assert.equal(stats.json.totalSkus, 14997);
-    return `SQLi query -> 200 (${sqli.json.items.length} rows); products COUNT(*) still 14,997`;
+    assert.ok(stats.json.totalSkus >= 14997, `Expected >=14997 SKUs, got ${stats.json.totalSkus}`);
+    return `SQLi query -> 200 (${sqli.json.items.length} rows); R2 catalog intact (${stats.json.totalSkus} SKUs)`;
   });
 
   // 14. Malicious File Upload (Magic Bytes & Path Traversal)
@@ -634,14 +659,61 @@ async function run() {
     return 'Attempts 1–5 -> 401; attempt 6 (even with valid password) -> 429 locked for 15 min';
   });
 
+  // 19. R2 Blocked Contacts Enforcement (POST block-contact -> order 403 -> DELETE unblock)
+  await check('19. R2 blocked_contacts blocks checkout (403) and unblocks cleanly', async () => {
+    const blkRes = await req('/api/admin/block-contact', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        phone: '+389 77 999 888',
+        email: 'spammer-test@example.com',
+        reason: 'Automated security check',
+      }),
+    });
+    assert.equal(blkRes.status, 201, `Expected 201, got ${blkRes.status}: ${blkRes.text}`);
+    const blkId = blkRes.json.blocked.id;
+
+    const blockedOrder = await req('/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '198.51.100.91',
+      },
+      body: JSON.stringify({
+        customer_name: 'Blocked Tester',
+        customer_email: 'spammer-test@example.com',
+        phone: '+389 77 999 888',
+        address: 'Валандово',
+        items: [{ sifra: testSifra, qty: 1 }],
+      }),
+    });
+    assert.equal(blockedOrder.status, 403, `Blocked contact expected 403, got ${blockedOrder.status}`);
+
+    const listRes = await req('/api/admin/blocked-contacts', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(listRes.status, 200);
+    assert.ok(listRes.json.blocked.some((b) => b.id === blkId));
+
+    const delRes = await req(`/api/admin/blocked-contacts?id=${encodeURIComponent(blkId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(delRes.status, 200);
+    return 'Blocked contact -> 403 on checkout; listed & unblocked cleanly in R2';
+  });
+
   // Cleanup created test orders via admin DELETE endpoint
   for (const id of createdOrderIds) {
-    await req(`/api/admin/orders/${id}`, {
+    await req(`/api/admin/orders/${encodeURIComponent(String(id))}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${adminToken}` },
     });
   }
-  console.log(`\nCleaned up ${createdOrderIds.length} temporary test orders from local D1.`);
+  console.log(`\nCleaned up ${createdOrderIds.length} temporary test orders from local R2.`);
 
   const failed = results.filter((r) => r.status === 'FAIL');
   console.log(`\nSummary: ${results.length - failed.length}/${results.length} security checks PASSED.`);

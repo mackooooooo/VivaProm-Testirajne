@@ -73,7 +73,7 @@ function getSafePublicSiteUrl(siteUrl?: string): string {
 }
 
 export interface OrderNotificationParams {
-  orderId: number;
+  orderId: string | number;
   customer_name: string;
   customer_email: string;
   phone: string;
@@ -93,7 +93,7 @@ export function buildOrderTelegramHtml(
   const dateText = formatSkopjeDateTime(params.createdAt);
   const totalText = formatGrandTotal(params.items, params.total_mkd);
   const lines: string[] = [
-    `🛒 <b>НОВА НАРАЧКА #${params.orderId} — ВИВА ПРОМ</b>`,
+    `🛒 <b>НОВА НАРАЧКА #${escapeHtml(params.orderId)} — ВИВА ПРОМ</b>`,
     `📅 ${escapeHtml(dateText)}`,
     ``,
     `👤 <b>Купувач:</b> ${escapeHtml(params.customer_name)}`,

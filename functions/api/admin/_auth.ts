@@ -3,8 +3,9 @@ import { errorResponse, type Env } from '../_shared/types';
 const DEFAULT_ADMIN_PASSWORD = 'viva1996';
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours max session lifetime
 const SIGNING_PREFIX = 'vivaprom-admin-hmac-v3:';
+const REVOKED_TOKENS_R2_KEY = 'security/revoked_tokens.json';
 
-// In-isolate revocation cache so logout works immediately even if D1 read quota is reached
+// In-isolate revocation cache (0 D1 queries, 0 KV queries!)
 const inMemoryRevokedJtis = new Map<string, number>();
 
 export interface AdminTokenPayload {
@@ -159,6 +160,9 @@ async function verifySignedTokenPayload(
   }
 }
 
+/**
+ * Stateless HMAC-SHA256 verification + optional R2 revocation check (0 D1, 0 KV!).
+ */
 export async function verifyAdminToken(token: string, env: Env): Promise<boolean> {
   const payload = await verifySignedTokenPayload(token, env);
   if (!payload) return false;
@@ -170,19 +174,21 @@ export async function verifyAdminToken(token: string, env: Env): Promise<boolean
       return false;
     }
 
-    // Check D1 server-side revocation table (1 indexed PRIMARY KEY read; fail-open only on D1 outage)
-    try {
-      const revoked = await env.DB.prepare(
-        'SELECT jti FROM revoked_admin_tokens WHERE jti = ? AND expires_at > ? LIMIT 1'
-      )
-        .bind(payload.jti, now)
-        .first<{ jti: string }>();
-      if (revoked?.jti) {
-        inMemoryRevokedJtis.set(payload.jti, payload.exp);
-        return false;
+    // Check R2 revocation list (`security/revoked_tokens.json` in env.DATA — 0 D1, 0 KV!)
+    if (env.DATA) {
+      try {
+        const obj = await env.DATA.get(REVOKED_TOKENS_R2_KEY);
+        if (obj) {
+          const map = (await obj.json().catch(() => null)) as Record<string, number> | null;
+          const exp = map && typeof map[payload.jti] === 'number' ? map[payload.jti] : 0;
+          if (exp > now) {
+            inMemoryRevokedJtis.set(payload.jti, exp);
+            return false;
+          }
+        }
+      } catch {
+        // Non-fatal; in-memory check still enforced
       }
-    } catch {
-      // Non-fatal if table absent or D1 quota reached — in-memory check still enforced
     }
   }
 
@@ -199,27 +205,30 @@ export async function revokeAdminToken(
   const now = Math.floor(Date.now() / 1000);
   inMemoryRevokedJtis.set(payload.jti, payload.exp);
 
-  // Prune stale in-memory entries
   if (inMemoryRevokedJtis.size > 200) {
     for (const [k, exp] of inMemoryRevokedJtis.entries()) {
       if (exp <= now) inMemoryRevokedJtis.delete(k);
     }
   }
 
-  await env.DB.prepare(
-    `INSERT INTO revoked_admin_tokens (jti, expires_at)
-     VALUES (?, ?)
-     ON CONFLICT(jti) DO UPDATE SET expires_at = excluded.expires_at`
-  )
-    .bind(payload.jti, payload.exp)
-    .run()
-    .catch(() => null);
-
-  // Opportunistic cleanup of expired tokens
-  await env.DB.prepare('DELETE FROM revoked_admin_tokens WHERE expires_at <= ?')
-    .bind(now)
-    .run()
-    .catch(() => null);
+  if (env.DATA) {
+    try {
+      const obj = await env.DATA.get(REVOKED_TOKENS_R2_KEY);
+      const raw = obj
+        ? ((await obj.json().catch(() => ({}))) as Record<string, number>)
+        : {};
+      const cleaned: Record<string, number> = {};
+      for (const [k, exp] of Object.entries(raw)) {
+        if (typeof exp === 'number' && exp > now) cleaned[k] = exp;
+      }
+      cleaned[payload.jti] = payload.exp;
+      await env.DATA.put(REVOKED_TOKENS_R2_KEY, JSON.stringify(cleaned), {
+        httpMetadata: { contentType: 'application/json; charset=utf-8' },
+      });
+    } catch {
+      // Non-fatal
+    }
+  }
 
   return true;
 }

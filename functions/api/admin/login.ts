@@ -177,7 +177,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       }
 
       await recordAdminAuditLog(
-        context.env.DB,
+        context.env.DATA,
         dbLocked || memLocked ? 'login_locked' : 'login_failed',
         ip,
         ip
@@ -199,7 +199,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         .catch(() => null);
     }
 
-    await recordAdminAuditLog(context.env.DB, 'login_success', ip, ip);
+    await recordAdminAuditLog(context.env.DATA, 'login_success', ip, ip);
 
     const token = await createAdminToken(context.env);
     return jsonResponse({ ok: true, token }, 200, {
