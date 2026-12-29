@@ -403,14 +403,11 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     }
   };
 
-  const handleOrderStatusChange = async (
-    orderId: string | number,
-    status: OrderStatus
-  ) => {
+  const handleOrderStatusChange = async (orderId: number, status: OrderStatus) => {
     try {
       await updateAdminOrderStatus(token, orderId, status);
       setOrders((prev) =>
-        prev.map((o) => (String(o.id) === String(orderId) ? { ...o, status } : o))
+        prev.map((o) => (o.id === orderId ? { ...o, status } : o))
       );
       flashOrderFeedback(`Нарачка #${orderId} е ажурирана во „${status}“.`);
       loadStats();
@@ -420,10 +417,10 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     }
   };
 
-  const handleDeleteOrder = async (orderId: string | number) => {
+  const handleDeleteOrder = async (orderId: number) => {
     try {
       await deleteAdminOrder(token, orderId);
-      setOrders((prev) => prev.filter((o) => String(o.id) !== String(orderId)));
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
       flashOrderFeedback(`Нарачка #${orderId} е избришана.`);
       loadStats();
     } catch (err) {
@@ -432,14 +429,11 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     }
   };
 
-  const handleQuoteStatusChange = async (
-    quoteId: string | number,
-    status: QuoteStatus
-  ) => {
+  const handleQuoteStatusChange = async (quoteId: number, status: QuoteStatus) => {
     try {
       await updateAdminQuoteStatus(token, quoteId, status);
       setQuotes((prev) =>
-        prev.map((q) => (String(q.id) === String(quoteId) ? { ...q, status } : q))
+        prev.map((q) => (q.id === quoteId ? { ...q, status } : q))
       );
       flashQuoteFeedback(`Барањето #${quoteId} е ажурирано во „${status}“.`);
       loadStats();
@@ -449,10 +443,10 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
     }
   };
 
-  const handleDeleteQuote = async (quoteId: string | number) => {
+  const handleDeleteQuote = async (quoteId: number) => {
     try {
       await deleteAdminQuote(token, quoteId);
-      setQuotes((prev) => prev.filter((q) => String(q.id) !== String(quoteId)));
+      setQuotes((prev) => prev.filter((q) => q.id !== quoteId));
       flashQuoteFeedback(`Барањето #${quoteId} е избришано.`);
       loadStats();
     } catch (err) {
@@ -1678,6 +1672,7 @@ export function AdminDashboard({ onNavigateStore }: AdminDashboardProps) {
                                   imgV={product.img_v}
                                   customImageAt={product.custom_image_at}
                                   fallbackCustomImageAt={product.fallback_custom_image_at}
+                                  imageStatus={product.image_status}
                                   sifra={product.sifra}
                                   alt={product.naziv_mk}
                                   kategorija={product.kategorija}

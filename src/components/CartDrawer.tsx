@@ -28,7 +28,7 @@ import {
 import { ProductImage } from './ProductImage';
 
 interface SubmittedReceipt {
-  orderId: string | number;
+  orderId: number;
   totalMkd: number;
   customerName: string;
   customerEmail: string;
@@ -394,6 +394,7 @@ export function CartDrawer({
                             fallbackSlikaKod={product.fallback_slika_kod}
                             customImageAt={product.custom_image_at}
                             fallbackCustomImageAt={product.fallback_custom_image_at}
+                            imageStatus={product.image_status}
                             sifra={product.sifra}
                             alt={product.naziv_mk}
                             kategorija={product.kategorija}

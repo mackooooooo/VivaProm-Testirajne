@@ -35,6 +35,7 @@ export interface ProductVariant {
   naziv_mk: string;
   prodcenad: number;
   opis_mk?: string;
+  image_status?: string;
   img_v?: number;
   custom_image_at?: string;
 }
@@ -84,6 +85,7 @@ export function variantToProduct(
     data_flag: '',
     aktiven: 1,
     opis_mk: variant.opis_mk || group.opis_mk,
+    image_status: variant.image_status,
     img_v: variant.img_v,
     custom_image_at:
       variant.custom_image_at || (variant.img_v && variant.img_v > 0 ? String(variant.img_v) : undefined),
@@ -145,6 +147,7 @@ export interface SearchSuggestionItem {
   broj_varijanti: number;
   default_sifra: string;
   default_slika_kod: string;
+  image_status?: string;
   custom_image_at?: string;
   min_price: number;
   max_price: number;
@@ -243,7 +246,7 @@ export interface OrderItem {
 export type OrderStatus = 'Ново' | 'Во обработка' | 'Испратено' | 'Завршено';
 
 export interface OrderRecord {
-  id: string | number;
+  id: number;
   customer_name: string;
   customer_email: string;
   phone: string;
@@ -258,7 +261,7 @@ export interface OrderRecord {
 
 export interface CreateOrderResponse {
   ok: true;
-  orderId: string | number;
+  orderId: number;
   total_mkd: number;
   items?: OrderItem[];
   emailSent: boolean;
@@ -268,7 +271,7 @@ export interface CreateOrderResponse {
 export type QuoteStatus = 'Ново' | 'Одговорено' | 'Завршено';
 
 export interface QuoteRecord {
-  id: string | number;
+  id: number;
   reference: string;
   customer_name: string;
   phone: string;
@@ -283,7 +286,7 @@ export interface QuoteRecord {
 
 export interface CreateQuoteResponse {
   ok: true;
-  quoteId: string | number;
+  quoteId: number;
   reference: string;
   hasPhoto: boolean;
   photoUrl: string;

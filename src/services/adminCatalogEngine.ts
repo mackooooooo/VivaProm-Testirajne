@@ -142,25 +142,32 @@ async function getLoadedAdminCatalog(
         const ps = rawP.parent_sku || rawP.slika_kod;
         const pg = parentGroups.get(ps);
         const ownImgV = Number(rawP.img_v) || Number(rawP.custom_image_at) || 0;
-        const fallbackSlikaKod =
-          pg && pg.customImgV > 0
+        const normalizedStatus = normalizeImageStatus(rawP.image_status);
+        const suppressFallbackForRemovedImage =
+          normalizedStatus === 'missing' && ownImgV === 0;
+        const fallbackSlikaKod = suppressFallbackForRemovedImage
+          ? undefined
+          : pg && pg.customImgV > 0
             ? pg.customSlikaKod
             : pg?.minSlikaKod ?? rawP.slika_kod;
-        const fallbackImgV = pg && pg.customImgV > 0 ? pg.customImgV : 0;
+        const fallbackImgV =
+          !suppressFallbackForRemovedImage && pg && pg.customImgV > 0
+            ? pg.customImgV
+            : 0;
         const p: Product = {
           ...rawP,
           parent_sku: ps,
           parent_naziv: rawP.parent_naziv || rawP.naziv_mk,
           broj_varijanti: pg?.count ?? rawP.broj_varijanti ?? 1,
           ima_varijanti: (pg?.count ?? 1) > 1 ? 1 : 0,
-          fallback_slika_kod: fallbackSlikaKod,
+          ...(fallbackSlikaKod ? { fallback_slika_kod: fallbackSlikaKod } : {}),
           ...(ownImgV > 0
             ? { img_v: ownImgV, custom_image_at: String(ownImgV) }
             : {}),
           ...(fallbackImgV > 0
             ? { fallback_custom_image_at: String(fallbackImgV) }
             : {}),
-          image_status: normalizeImageStatus(rawP.image_status),
+          image_status: normalizedStatus,
         };
 
         const rawSearch = [

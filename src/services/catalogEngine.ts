@@ -384,6 +384,9 @@ export async function queryCatalogSuggestions(
         broj_varijanti: g.broj_varijanti,
         default_sifra: g.default_sifra,
         default_slika_kod: g.primary_slika_kod || g.default_slika_kod,
+        ...(g.variants[0]?.image_status
+          ? { image_status: g.variants[0].image_status }
+          : {}),
         ...(customAt ? { custom_image_at: customAt } : {}),
         min_price: g.min_price,
         max_price: g.max_price,

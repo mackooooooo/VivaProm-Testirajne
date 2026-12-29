@@ -251,6 +251,7 @@ export function GlobalSearchBar({
                           <ProductImage
                             slikaKod={item.default_slika_kod}
                             customImageAt={item.custom_image_at}
+                            imageStatus={item.image_status}
                             sifra={item.default_sifra}
                             alt={item.parent_naziv}
                             kategorija={item.kategorija}

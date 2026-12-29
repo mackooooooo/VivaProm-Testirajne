@@ -8,6 +8,7 @@ interface ProductImageProps {
   fallbackImgV?: number;
   customImageAt?: string;
   fallbackCustomImageAt?: string;
+  imageStatus?: string;
   sifra: string;
   alt: string;
   kategorija?: string;
@@ -23,6 +24,7 @@ export function ProductImage({
   fallbackImgV,
   customImageAt,
   fallbackCustomImageAt,
+  imageStatus,
   sifra,
   alt,
   kategorija,
@@ -75,6 +77,11 @@ export function ProductImage({
       return urls;
     }
 
+    // If the product's image was explicitly removed / marked 'missing', do NOT load old scraped CDN images.
+    if (imageStatus === 'missing') {
+      return urls;
+    }
+
     // 3. Static CDN images (skip guaranteed-404 CDN lookup for own-production concrete items
     //    unless an admin has uploaded a custom photo; for multi-variant hardware items, try the
     //    parent primary SKU first since every hardware parent has a verified CDN image)
@@ -93,6 +100,7 @@ export function ProductImage({
     fallbackSlikaKod,
     effectiveCustomVersion,
     effectiveFallbackVersion,
+    imageStatus,
     cacheBust,
     kategorija,
     hasOwnerUploadedImage,
@@ -104,7 +112,7 @@ export function ProductImage({
   useEffect(() => {
     setAttemptIdx(0);
     setRetryCount(0);
-  }, [slikaKod, fallbackSlikaKod, effectiveCustomVersion, effectiveFallbackVersion, cacheBust]);
+  }, [slikaKod, fallbackSlikaKod, effectiveCustomVersion, effectiveFallbackVersion, imageStatus, cacheBust]);
 
   const baseSrc = candidates[attemptIdx];
   const activeSrc =

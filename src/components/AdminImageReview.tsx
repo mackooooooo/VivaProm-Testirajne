@@ -602,6 +602,7 @@ export function AdminImageReview({
                   <ProductImage
                     slikaKod={item.slika_kod}
                     customImageAt={item.custom_image_at}
+                    imageStatus={item.image_status}
                     sifra={item.sifra}
                     alt={item.parent_naziv || item.naziv_mk}
                     kategorija={item.kategorija}
@@ -812,6 +813,7 @@ export function AdminImageReview({
                 <ProductImage
                   slikaKod={zoomedItem.slika_kod}
                   customImageAt={zoomedItem.custom_image_at}
+                  imageStatus={zoomedItem.image_status}
                   sifra={zoomedItem.sifra}
                   alt={zoomedItem.parent_naziv || zoomedItem.naziv_mk}
                   kategorija={zoomedItem.kategorija}

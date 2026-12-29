@@ -155,11 +155,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
 
     await recordAdminAuditLog(
-      context.env.DATA,
+      context.env.DB,
       'bulk_price_update',
       `updated:${updatedRows},shards:${touchedShards.length}`,
       getClientIp(context.request)
-    );
+    ).catch(() => null);
 
     return jsonResponse(
       {

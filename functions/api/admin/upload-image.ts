@@ -80,7 +80,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const imgV = Date.now();
     const updatedAt = String(imgV);
 
-    // 1. Store image binary in R2 `IMAGES` (0 D1, 0 KV!)
+    // 1. Store image binary in R2 `IMAGES` or KV `DATA_KV` (0 D1 reads/writes!)
     const storage = await putUploadedProductImage(
       context.env,
       slikaKod,
@@ -91,7 +91,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
     if (!storage) {
       return errorResponse(
-        'R2 складиштето за слики (IMAGES) не е поврзано.',
+        'Складиштето за слики (R2 / KV) не е поврзано.',
         503
       );
     }
@@ -155,11 +155,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
 
     await recordAdminAuditLog(
-      context.env.DATA,
+      context.env.DB,
       'image_upload',
       `${storage}:${slikaKod}:v${imgV}`,
       getClientIp(context.request)
-    );
+    ).catch(() => null);
 
     return jsonResponse(
       {

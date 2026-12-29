@@ -297,10 +297,10 @@ export async function fetchAdminOrders(
 
 export async function updateAdminOrderStatus(
   token: string,
-  orderId: string | number,
+  orderId: number,
   status: OrderStatus
 ): Promise<{ ok: true; order: OrderRecord }> {
-  const res = await fetch(`/api/admin/orders/${encodeURIComponent(String(orderId))}`, {
+  const res = await fetch(`/api/admin/orders/${orderId}`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
@@ -313,13 +313,13 @@ export async function updateAdminOrderStatus(
 
 export async function deleteAdminOrder(
   token: string,
-  orderId: string | number
-): Promise<{ ok: true; deletedId: string | number }> {
-  const res = await fetch(`/api/admin/orders/${encodeURIComponent(String(orderId))}`, {
+  orderId: number
+): Promise<{ ok: true; deletedId: number }> {
+  const res = await fetch(`/api/admin/orders/${orderId}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return parseJsonOrThrow<{ ok: true; deletedId: string | number }>(res, true);
+  return parseJsonOrThrow<{ ok: true; deletedId: number }>(res, true);
 }
 
 export async function fetchAdminProducts(
@@ -502,10 +502,10 @@ export async function fetchAdminQuotes(
 
 export async function updateAdminQuoteStatus(
   token: string,
-  quoteId: string | number,
+  quoteId: number,
   status: QuoteStatus
 ): Promise<{ ok: true; quote: QuoteRecord }> {
-  const res = await fetch(`/api/admin/quotes/${encodeURIComponent(String(quoteId))}`, {
+  const res = await fetch(`/api/admin/quotes/${quoteId}`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
@@ -518,13 +518,13 @@ export async function updateAdminQuoteStatus(
 
 export async function deleteAdminQuote(
   token: string,
-  quoteId: string | number
-): Promise<{ ok: true; deletedId: string | number }> {
-  const res = await fetch(`/api/admin/quotes/${encodeURIComponent(String(quoteId))}`, {
+  quoteId: number
+): Promise<{ ok: true; deletedId: number }> {
+  const res = await fetch(`/api/admin/quotes/${quoteId}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return parseJsonOrThrow<{ ok: true; deletedId: string | number }>(res, true);
+  return parseJsonOrThrow<{ ok: true; deletedId: number }>(res, true);
 }
 
 export async function fetchAdminImageReview(

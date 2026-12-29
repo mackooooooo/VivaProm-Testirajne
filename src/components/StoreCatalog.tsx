@@ -142,6 +142,7 @@ function GroupedProductCard({
             fallbackImgV={group.primary_img_v}
             customImageAt={activeVariant.custom_image_at}
             fallbackCustomImageAt={group.primary_custom_image_at}
+            imageStatus={activeVariant.image_status}
             sifra={activeVariant.sifra}
             alt={group.parent_naziv}
             kategorija={group.kategorija}

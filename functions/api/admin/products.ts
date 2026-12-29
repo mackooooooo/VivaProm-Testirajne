@@ -290,12 +290,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       await writeCatalogJson(context.env, 'catalog_meta.json', updatedMeta);
     }
 
+    // Best-effort audit log (never blocks product creation even if D1 is at quota)
     await recordAdminAuditLog(
-      context.env.DATA,
+      context.env.DB,
       'product_create',
       `product:${createdProduct.id}:${createdProduct.sifra}`,
       getClientIp(context.request)
-    );
+    ).catch(() => null);
 
     return jsonResponse(
       { ok: true, product: createdProduct, shardId },
